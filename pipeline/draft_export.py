@@ -530,7 +530,9 @@ def publish_draft(target, install, draft, image, *, expected_existing=None):
             replace_draft(stage, target, registration, payload, replacing=expected_existing is not None)
 
 
-def export_draft(workspace, video, preview, track, request):
+def export_draft(workspace, video, preview, track, request, progress=None):
+    notify = progress if progress is not None else lambda _stage: None
+    notify("检查草稿设置")
     ensure_jianying_closed()
     settings = request["settings"]
     name = request["name"].strip()
@@ -550,9 +552,11 @@ def export_draft(workspace, video, preview, track, request):
     layout = layout_settings(track, settings, request.get("visual_layout"), export_profile(request.get("player_profile_id")))
     template = builder.create_blank_template(video, layout["layout_positions"], layout["subtitle_style"],
                                              fps=int(settings["fps"]), version_reference=version)
+    notify("准备音轨与缓存")
     audio = resolve_audio(workspace, video, audio_streams(video), settings, request.get("audio", {}),
                           read_object(workspace / "jianying_config.json"))
     cut_dialogue = bool(settings["cut_dialogue_audio"] and any(item["role"] == "player" for item in audio))
+    notify("组装画面、字幕和音频")
     draft, report = builder.build_content(
         template, preview, track["id"], cut_outside=settings["cut_outside"], audio_tracks=audio,
         audio_cache_dir=workspace / "tmp", cut_dialogue_audio=cut_dialogue,
@@ -560,14 +564,16 @@ def export_draft(workspace, video, preview, track, request):
         audio_post_ms=numeric(settings, "audio_post_ms", 0, 10000) if cut_dialogue else 0,
         low_volume_threshold=numeric(settings, "low_volume_threshold", -120, 0) if settings["hide_low_volume"] else None,
         version_reference=version, allow_empty_voice=True, **layout)
+    notify("生成封面")
     image = cover_bytes(workspace, video, track, request["cover"], settings, draft["canvas_config"])
+    notify("写入并登记草稿")
     publish_draft(target, install, draft, image, expected_existing=expected_existing)
     return {"output": str(target), "overwritten": expected_existing is not None,
             "duration": draft["duration"], "dialogues": report["dialogue_count"],
             "skipped": len(report.get("skipped_timing_dialogues", []))}
 
 
-def handle(request):
+def handle(request, progress=None):
     workspace, video = Path(request["workspace"]), Path(request["video"]).resolve()
     if not video.is_file():
         raise FileNotFoundError(f"找不到主视频：{video}")
@@ -634,14 +640,18 @@ def handle(request):
         return {"people": player_export_options(track, request["settings"], request.get("visual_layout"), profile)}
     if request["action"] == "layout":
         return layout_editor_data(track, request)
-    return export_draft(workspace, video, preview, track, request)
+    return export_draft(workspace, video, preview, track, request, progress)
 
 
 def main():
     try:
         request = json.load(sys.stdin)
         with redirect_stdout(sys.stderr):
-            response = handle(request)
+            progress = None
+            if request.get("action") == "export" and request.get("progress") is True:
+                def progress(stage):
+                    print("[draft-progress] " + stage, file=sys.stderr, flush=True)
+            response = handle(request, progress)
     except Exception as error:
         response = {"error": generation_error_guidance(error)}
     print(json.dumps(response, ensure_ascii=False, allow_nan=False))

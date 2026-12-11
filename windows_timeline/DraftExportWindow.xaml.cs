@@ -10,25 +10,43 @@ namespace WindowsTimeline;
 
 internal static class DraftExportBackend
 {
-    public static async Task<JsonObject> Request(string root, string python, JsonObject request)
+    public static async Task<JsonObject> Request(string root, string python, JsonObject request,
+        IProgress<string>? progress = null)
     {
         var start = BackendRuntime.StartInfo(root, python);
         start.ArgumentList.Add("-m");
         start.ArgumentList.Add("pipeline.draft_export");
         using var process = Process.Start(start) ?? throw new IOException("无法启动草稿生成服务。");
         var output = process.StandardOutput.ReadToEndAsync();
-        var errors = process.StandardError.ReadToEndAsync();
-        await process.StandardInput.WriteAsync(request.ToJsonString());
+        var errors = ReadDiagnostics(process.StandardError, progress);
+        // The caller hands over a private request snapshot; avoid encoding it on the UI thread.
+        var payload = await Task.Run(() => request.ToJsonString());
+        await process.StandardInput.WriteAsync(payload);
         process.StandardInput.Close();
         await process.WaitForExitAsync();
         string response = await output;
+        string diagnostics = await errors;
         if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(response))
-            throw new IOException("草稿生成服务未返回结果。" + Environment.NewLine + await errors);
+            throw new IOException("草稿生成服务未返回结果。" + Environment.NewLine + diagnostics);
         var result = JsonNode.Parse(response) as JsonObject ?? throw new IOException("草稿生成服务返回了无效结果。");
         if (result.Str("error") is { Length: > 0 } message)
             throw new IOException(message);
         return result;
     }
+    private static async Task<string> ReadDiagnostics(StreamReader reader, IProgress<string>? progress)
+    {
+        const string prefix = "[draft-progress] ";
+        var diagnostics = new StringBuilder();
+        while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+        {
+            if (line.StartsWith(prefix, StringComparison.Ordinal))
+                progress?.Report(line[prefix.Length..]);
+            else if (diagnostics.Length < 16000)
+                diagnostics.AppendLine(line);
+        }
+        return diagnostics.ToString();
+    }
+
 }
 
 public partial class DraftExportWindow : Window
@@ -56,6 +74,7 @@ public partial class DraftExportWindow : Window
     private bool working;
     private int coverRevision;
     private int playerOptionsRevision;
+    private int exportRevision;
     private JsonObject? coverPreview;
     private Task<JsonObject>? videoPreviewInfo;
     private Task<JsonObject>? layoutFrame;
@@ -362,6 +381,10 @@ public partial class DraftExportWindow : Window
         coverPreview = null;
         CoverImage.Source = null;
         CoverMessage.Text = "正在读取封面…";
+        // Collapse quick track changes before starting another Python/FFmpeg preview.
+        await Task.Delay(180);
+        if (revision != coverRevision || !IsVisible || working)
+            return;
         try
         {
             var request = Request("cover", track);
@@ -407,7 +430,9 @@ public partial class DraftExportWindow : Window
         working = true;
         Inputs.IsEnabled = Confirm.IsEnabled = Cancel.IsEnabled = false;
         Progress.Visibility = Visibility.Visible;
-        Status.Text = "正在生成并登记草稿…";
+        Status.Text = "正在准备导出…";
+        BusyHint.Visibility = Visibility.Visible;
+        int revision = ++exportRevision;
         try
         {
             var request = Request("export", track);
@@ -415,7 +440,13 @@ public partial class DraftExportWindow : Window
             request["speech"] = speech.DeepClone();
             request["audio"] = selectedStreams.DeepClone();
             request["overwrite"] = overwrite;
-            var result = await DraftExportBackend.Request(root, python, request);
+            request["progress"] = true;
+            var progress = new Progress<string>(stage =>
+            {
+                if (working && revision == exportRevision)
+                    Status.Text = $"{stage}…";
+            });
+            var result = await DraftExportBackend.Request(root, python, request, progress);
             complete = result.Str("output");
             string label = result.Flag("overwritten") ? "已覆盖现有草稿" : "草稿已生成";
             Status.Text = $"{label} · {TimeSpan.FromMilliseconds(result.Num("duration") / 1000):g} · {result.Num("dialogues"):0} 条对白"
@@ -437,6 +468,7 @@ public partial class DraftExportWindow : Window
             working = false;
             Cancel.IsEnabled = true;
             Progress.Visibility = Visibility.Collapsed;
+            BusyHint.Visibility = Visibility.Collapsed;
         }
     }
 

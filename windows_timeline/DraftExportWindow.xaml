@@ -21,13 +21,15 @@
         <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#D8DFEA" BorderThickness="0,1,0,0" Padding="20,12">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <Button x:Name="OpenOutput" Content="打开位置" Click="OpenOutputClick" Visibility="Collapsed" Margin="0,0,8,0"/>
+                    <Button x:Name="OpenOutput" Content="打开草稿文件夹" Click="OpenOutputClick" Visibility="Collapsed" Margin="0,0,8,0"/>
                     <Button x:Name="Confirm" Content="导出草稿" Click="ExportClick" IsDefault="True"
                             Background="#1C5BB5" Foreground="White" BorderBrush="#174D99" Margin="0,0,8,0"/>
                     <Button x:Name="Cancel" Content="取消" Click="CancelClick" IsCancel="True"/>
                 </StackPanel>
                 <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
                     <TextBlock x:Name="Status" TextWrapping="Wrap" Foreground="#34435B"/>
+                    <TextBlock x:Name="BusyHint" Text="正在生成剪映项目，不是导出成片。"
+                               Visibility="Collapsed" Foreground="#536781" FontSize="12" Margin="0,3,0,0"/>
                     <ProgressBar x:Name="Progress" Height="4" IsIndeterminate="True" Visibility="Collapsed" Margin="0,6,0,0"/>
                 </StackPanel>
             </DockPanel>
@@ -47,7 +49,7 @@
                 </Border>
                 <TextBlock Text="封面" FontWeight="SemiBold" Margin="0,14,0,5"/>
                 <Button Content="编辑封面…" Click="EditCoverClick" HorizontalAlignment="Left"/>
-                <Button x:Name="EditLayout" Content="编辑布局…" Click="EditLayoutClick" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+                <Button x:Name="EditLayout" Content="字幕和人物布局…" Click="EditLayoutClick" HorizontalAlignment="Left" Margin="0,16,0,0"/>
                 <TextBlock x:Name="LayoutStatus" Margin="0,5,0,0" Foreground="#536781" TextWrapping="Wrap"/>
             </StackPanel>
             <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -63,8 +65,8 @@
                     <ComboBox x:Name="Tracks" DisplayMemberPath="Name" SelectionChanged="TrackChanged"/>
                     <Separator Margin="0,13,0,9"/>
                     <DockPanel>
-                        <Button x:Name="EditDefaults" DockPanel.Dock="Right" Content="编辑…" Click="EditDefaultsClick"/>
-                        <CheckBox x:Name="UseDefaults" Content="使用默认配置" VerticalAlignment="Center" Click="DefaultsChanged"/>
+                        <Button x:Name="EditDefaults" DockPanel.Dock="Right" Content="音轨和导出设置…" Click="EditDefaultsClick"/>
+                        <CheckBox x:Name="UseDefaults" Content="使用默认导出设置" VerticalAlignment="Center" Click="DefaultsChanged"/>
                     </DockPanel>
                     <CheckBox x:Name="UsePlayerProfile" Content="使用玩家配置" Margin="0,12,0,0" Click="PlayerProfileChanged"
                               ToolTipService.ShowOnDisabled="True"/>

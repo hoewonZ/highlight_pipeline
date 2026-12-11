@@ -148,7 +148,7 @@
                 <ToolBar Background="Transparent">
                     <Button Content="MKV 合并…" Click="OpenMkvMerge"/>
                     <Button Content="执行…" Click="OpenPipeline" AutomationProperties.Name="执行流水线"/>
-                    <Button Content="导出…" Click="OpenDraftExport" AutomationProperties.Name="导出剪映草稿"/>
+                    <Button Content="导出剪映草稿…" Click="OpenDraftExport" AutomationProperties.Name="导出剪映草稿"/>
                 </ToolBar>
             </ToolBarTray>
         </Border>
