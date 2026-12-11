@@ -1,0 +1,3 @@
+interface:
+  display_name: "视频剪辑与预览"
+  short_description: "一次给出游戏素材概况、事件得分、分布与节奏、剪辑建议，再按需制作预览"

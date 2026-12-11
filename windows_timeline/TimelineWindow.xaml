@@ -1,0 +1,557 @@
+<Window x:Class="WindowsTimeline.TimelineWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:WindowsTimeline"
+        Title="视频时间轴" Width="1320" Height="875" MinWidth="720" MinHeight="550"
+        Background="White" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13"
+        AllowDrop="True">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Padding" Value="7,3"/>
+            <Setter Property="MinHeight" Value="24"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="#DDDFE3"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style x:Key="VideoControlButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BackgroundArea" Background="Transparent" CornerRadius="15">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BackgroundArea" Property="Background" Value="#40FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="VideoProgress" TargetType="Slider">
+            <Setter Property="Height" Value="14"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Background="Transparent">
+                            <Border Height="4" Background="#59FFFFFF" CornerRadius="2" Margin="3,0"/>
+                            <Track x:Name="PART_Track" VerticalAlignment="Stretch">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Background="Transparent">
+                                                    <Border Height="4" Background="White" CornerRadius="2" Margin="3,0,0,0"/>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="6">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Grid Background="Transparent">
+                                                    <Ellipse x:Name="Scrubber" Width="6" Height="6" Fill="White" Visibility="Hidden"/>
+                                                </Grid>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Scrubber" Property="Visibility" Value="Visible"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="Scrubber" Property="Visibility" Value="Visible"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SaveStatusButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                    <Setter Property="Background" Value="#1677E8"/>
+                    <Setter Property="BorderBrush" Value="#1266C3"/>
+                    <Setter Property="Foreground" Value="White"/>
+                    <Setter Property="FontWeight" Value="Bold"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="SaveSurface" Background="{TemplateBinding Background}"
+                                        BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="SaveSurface" Property="Background" Value="#0967D2"/>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="SaveSurface" Property="Background" Value="#1266C3"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="MinHeight" Value="24"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="DialogueTab" TargetType="RadioButton">
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Foreground" Value="#5F636B"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Tab" Background="Transparent" Padding="{TemplateBinding Padding}" BorderThickness="0,0,0,2">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Tab" Property="Background" Value="White"/>
+                                <Setter TargetName="Tab" Property="BorderBrush" Value="#005FB8"/>
+                                <Setter Property="Foreground" Value="#005FB8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <DockPanel>
+        <Border x:Name="WorkbenchHeader" DockPanel.Dock="Top" Height="36" Background="#F0F2F5"
+                BorderBrush="#D6DBE3" BorderThickness="0,0,0,1" Visibility="Collapsed">
+            <ToolBarTray IsLocked="True" Background="Transparent" AutomationProperties.Name="预览工具栏">
+                <ToolBar Background="Transparent">
+                    <Button Content="MKV 合并…" Click="OpenMkvMerge"/>
+                    <Button Content="执行…" Click="OpenPipeline" AutomationProperties.Name="执行流水线"/>
+                    <Button Content="导出…" Click="OpenDraftExport" AutomationProperties.Name="导出剪映草稿"/>
+                </ToolBar>
+            </ToolBarTray>
+        </Border>
+        <Border x:Name="WorkbenchStatus" DockPanel.Dock="Bottom" Background="#F0F2F5"
+                BorderBrush="#D6DBE3" BorderThickness="0,1,0,0" Padding="8,3" Visibility="Collapsed">
+            <TextBlock Text="{Binding Text, ElementName=Status}" Foreground="#464E5B" FontSize="11"
+                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, ElementName=Status}"/>
+        </Border>
+        <Grid x:Name="Workspace" SizeChanged="WorkspaceSizeChanged">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="DialogueColumn" Width="330"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition x:Name="LibraryColumn" Width="270"/>
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="Viewer" Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition x:Name="PlayerHeight" Height="249" MinHeight="150"/>
+                    <RowDefinition Height="9"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+            <Grid x:Name="PlayerPanel" Background="#191D24" SizeChanged="StageSizeChanged">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="ScoreColumn" Width="*"/>
+                    <ColumnDefinition x:Name="PictureColumn" Width="*"/>
+                    <ColumnDefinition x:Name="SourcesColumn" Width="*"/>
+                </Grid.ColumnDefinitions>
+                <DockPanel x:Name="ScoreArea" Margin="5,8" Visibility="Collapsed">
+                    <Button DockPanel.Dock="Top" HorizontalAlignment="Right" Margin="0,0,0,4" Content="事件类型" Click="ChooseScoreTypes"/>
+                    <local:EventScoreSurface x:Name="ScoreChart"/>
+                </DockPanel>
+                <Border Grid.Column="1" Background="#10141B" ClipToBounds="True">
+                    <Grid>
+                      <Grid Background="Transparent" MouseLeftButtonDown="VideoClick">
+                        <TextBlock x:Name="VideoPlaceholder" Text="视频预览" Foreground="#A6B2C5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <MediaElement x:Name="Video" LoadedBehavior="Manual" UnloadedBehavior="Close" ScrubbingEnabled="True" Stretch="Uniform"
+                                      MediaOpened="VideoOpened" MediaEnded="VideoEnded" MediaFailed="VideoFailed"/>
+                        <Grid x:Name="VideoOverlay" IsHitTestVisible="False" SizeChanged="ResizeOverlay">
+                            <Image x:Name="LeftExpression" HorizontalAlignment="Left" VerticalAlignment="Bottom" Stretch="Uniform"/>
+                            <Image x:Name="RightExpression" HorizontalAlignment="Right" VerticalAlignment="Bottom" Stretch="Uniform"/>
+                            <Border x:Name="SubtitleBackground" Background="#BE17191F" CornerRadius="4"
+                                    HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,57"
+                                    Padding="10,4" Visibility="Collapsed">
+                                <TextBlock x:Name="SubtitleText" Foreground="White" FontWeight="SemiBold" FontSize="15"
+                                           TextWrapping="Wrap" TextAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                      </Grid>
+                      <Border x:Name="VideoControls" VerticalAlignment="Bottom" Padding="5,10,5,4">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#00000000" Offset="0"/>
+                                <GradientStop Color="#DC000000" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Left" x:Name="PlayButton" Content="▶" FontSize="15" ToolTip="播放"
+                                        AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}"
+                                        Style="{StaticResource VideoControlButton}" Click="TogglePlayback"/>
+                                <Button DockPanel.Dock="Right" x:Name="FullscreenButton" ToolTip="全屏"
+                                        AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}"
+                                        Style="{StaticResource VideoControlButton}" Click="ToggleFullscreen">
+                                    <Path Data="M 1,5 L 1,1 5,1 M 9,1 L 13,1 13,5 M 13,9 L 13,13 9,13 M 5,13 L 1,13 1,9"
+                                          Stroke="White" StrokeThickness="1.5"/>
+                                </Button>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" x:Name="VolumeControls">
+                                    <Slider x:Name="Volume" Width="58" Minimum="0" Maximum="1" Value="0.65" SmallChange="0.05"
+                                            VerticalAlignment="Center" ToolTip="音量" ValueChanged="ChangeVolume">
+                                        <Slider.Style>
+                                            <Style TargetType="Slider">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=VolumeControls}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=VolumeControls}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Slider.Style>
+                                    </Slider>
+                                    <Button x:Name="MuteButton" ToolTip="静音" Style="{StaticResource VideoControlButton}" Click="ToggleMute"
+                                            AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}">
+                                        <Grid Width="16" Height="16">
+                                            <Path Data="M 1,5 L 4,5 8,2 8,14 4,11 1,11 Z" Fill="White"/>
+                                            <Path x:Name="SoundWaves" Data="M 10,5 Q 14,8 10,11 M 12,3 Q 18,8 12,13" Stroke="White" StrokeThickness="1.2"/>
+                                            <Path x:Name="MuteMark" Data="M 10,6 L 15,11 M 15,6 L 10,11" Stroke="White" StrokeThickness="1.2" Visibility="Collapsed"/>
+                                        </Grid>
+                                    </Button>
+                                </StackPanel>
+                                <TextBlock x:Name="Clock" Foreground="White" VerticalAlignment="Center" FontSize="12"
+                                           FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                            <Slider x:Name="VideoSeek" Style="{StaticResource VideoProgress}" Minimum="0" Maximum="1"
+                                    SmallChange="1" LargeChange="5" ValueChanged="SeekVideoFromProgress"
+                                    AutomationProperties.Name="视频进度"/>
+                        </StackPanel>
+                      </Border>
+                    </Grid>
+                </Border>
+                <ScrollViewer x:Name="ProjectHeader" Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="7,7,4,4">
+                        <TextBlock Text="工作目录" Foreground="#D8DDE5" Margin="0,0,0,3"/>
+                        <Button Click="OpenProject" HorizontalContentAlignment="Left" ToolTip="{Binding Text, ElementName=ProjectLabel}">
+                            <TextBlock x:Name="ProjectLabel" Text="选择工作目录…" TextTrimming="CharacterEllipsis"/>
+                        </Button>
+                        <TextBlock Text="视频" Foreground="#D8DDE5" Margin="0,6,0,3"/>
+                        <Button Click="OpenVideo" HorizontalContentAlignment="Left" ToolTip="{Binding Text, ElementName=VideoPathLabel}">
+                            <TextBlock x:Name="VideoPathLabel" Text="选择视频…" TextTrimming="CharacterEllipsis"/>
+                        </Button>
+                        <Button Content="重新加载" Click="Reload" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+                        <TextBlock x:Name="Status" Foreground="#E6EBF3" TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+            <GridSplitter x:Name="TimelineSplitter" Grid.Row="1" Height="9" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="#252A32" DragCompleted="PlayerResizeCompleted">
+                <GridSplitter.Template><ControlTemplate TargetType="GridSplitter">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="#C6C8CD" BorderThickness="0,0,0,2">
+                        <Rectangle Fill="#9099A6" Width="36" Height="2"/>
+                    </Border>
+                </ControlTemplate></GridSplitter.Template>
+            </GridSplitter>
+            <DockPanel x:Name="TimelinePanel" Grid.Row="2" Background="Transparent" PreviewMouseWheel="WheelOnTimelinePanel">
+                <Border DockPanel.Dock="Top" Background="#F3F3F3" BorderBrush="#DDDFE3" BorderThickness="0,0,0,1">
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel Orientation="Horizontal" Margin="7,4">
+                            <ComboBox x:Name="Track" Width="135" DisplayMemberPath="Name" SelectionChanged="ChangeView"/>
+                            <CheckBox x:Name="ShowSource" Margin="0,0,7,0" VerticalAlignment="Center" Content="显示原始轨道"
+                                      Checked="ChangeSourceOverlay" Unchecked="ChangeSourceOverlay"/>
+                            <Button Content="分类" Click="ChooseCategories"/>
+                            <CheckBox x:Name="Compact" Margin="0,0,7,0" VerticalAlignment="Center" Content="紧凑模式"
+                                      Checked="ChangeCompact" Unchecked="ChangeCompact"/>
+                            <ComboBox x:Name="Speed" Width="55" SelectionChanged="ChangeSpeed" SelectedIndex="2" ToolTip="播放倍速">
+                                <ComboBoxItem Content="0.5×" Tag="0.5"/><ComboBoxItem Content="0.75×" Tag="0.75"/>
+                                <ComboBoxItem Content="1×" Tag="1"/><ComboBoxItem Content="1.25×" Tag="1.25"/>
+                                <ComboBoxItem Content="1.5×" Tag="1.5"/><ComboBoxItem Content="2×" Tag="2"/>
+                                <ComboBoxItem Content="3×" Tag="3"/>
+                            </ComboBox>
+                            <ComboBox x:Name="Audio" Width="128" DisplayMemberPath="Label" SelectionChanged="ChangeAudio"
+                                      AutomationProperties.Name="播放音轨" ToolTip="选择游戏音、麦克风或原视频的指定源音轨"/>
+                            <CheckBox x:Name="Subtitles" Margin="0,0,6,0" Content="预览字幕和表情" VerticalAlignment="Center"
+                                      IsChecked="True" Checked="ChangeSubtitles" Unchecked="ChangeSubtitles"/>
+                            <Button x:Name="PlaySelectionButton" Content="▶ 播放选中" Click="PlaySelected" Visibility="Collapsed"/>
+                            <Button x:Name="StopSequenceButton" Content="■ 停止" Click="StopPlayback" Visibility="Collapsed"/>
+                            <Button x:Name="ClearSelectionButton" Content="清空" Click="ClearSelection" Visibility="Collapsed"
+                                    ToolTip="清除标尺选区和选中片段"/>
+                            <Button x:Name="SaveSceneButton" Content="保存场景修改" Click="SaveSceneChanges" IsEnabled="False"
+                                    Style="{StaticResource SaveStatusButton}" Tag="{Binding IsEnabled, RelativeSource={RelativeSource Self}}"
+                                    ToolTip="写回当前工作目录的 result/scenes.json，首次保存前备份原文件"/>
+                            <Button x:Name="UndoSceneButton" Content="撤销场景修改" Click="UndoSceneChanges" IsEnabled="False"/>
+                            <StackPanel x:Name="ActivePreviewActions" Orientation="Horizontal" Visibility="Collapsed" Margin="6,0,0,0">
+                                <Button x:Name="SyncActivePreviewButton" Content="同步对话属性" Tag="同步对白属性" Click="LibraryTrackAction"/>
+                                <Button x:Name="CloseActivePreviewButton" Content="关闭" Click="OpenLibraryTrack" ToolTip="关闭当前预览轨"/>
+                                <Button x:Name="SaveActivePreviewButton" Content="保存" Click="SaveLibraryTrack" ToolTip="保存当前预览轨"
+                                        Style="{StaticResource SaveStatusButton}" Tag="{Binding IsModified}"/>
+                                <Button x:Name="UndoActivePreviewButton" Content="撤销" Click="UndoLibraryTrack" ToolTip="撤销当前预览轨的上一次修改"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+                <CheckBox x:Name="ShowEventScores" Visibility="Collapsed" Checked="ChangeSourceOverlay" Unchecked="ChangeSourceOverlay"/>
+                <ScrollBar x:Name="TimelinePan" DockPanel.Dock="Bottom" Orientation="Horizontal" Height="16"
+                           ValueChanged="MoveTimelineScrollbar"
+                           AutomationProperties.Name="时间轴水平滚动"/>
+                <Grid x:Name="TimelineViewport">
+                <ScrollViewer x:Name="TimelineScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              ScrollChanged="ScrollTimelineRows" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                    <local:TimelineSurface x:Name="Chart" Focusable="True" AllowDrop="True" ClipToBounds="True"/>
+                </ScrollViewer>
+                <Canvas x:Name="SelectionOverlay" SizeChanged="ResizeFitOverlay">
+                    <Button x:Name="SelectionFit" Content="适配宽度" Click="FitSelection" Visibility="Collapsed"
+                            Background="#005FB8" Foreground="White" BorderBrush="#004D95" Margin="0"/>
+                </Canvas>
+                </Grid>
+            </DockPanel>
+            </Grid>
+            <DockPanel x:Name="ListPanel" Background="#F3F3F3">
+                <DockPanel DockPanel.Dock="Top" Height="36" Background="#E9E9EB" LastChildFill="True">
+                    <Button x:Name="DialogueCollapseButton" DockPanel.Dock="Left" Content="◀" Click="CollapseDialogue" Width="28" Margin="6,5,6,5" Padding="0"/>
+                    <TextBlock x:Name="DialogueCount" DockPanel.Dock="Right" Foreground="#5F636B" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="DialogueHeading" Text="对话" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                </DockPanel>
+                <StackPanel DockPanel.Dock="Top">
+                    <WrapPanel x:Name="SegmentFilters" Margin="0,5,0,0" Visibility="Collapsed">
+                        <TextBox x:Name="Search" Width="148" Margin="0,0,6,0" VerticalContentAlignment="Center" TextChanged="ChangeFilter" ToolTip="搜索内容或分类"/>
+                        <ComboBox x:Name="Category" Width="132" DisplayMemberPath="Label" SelectionChanged="ChangeCategory"/>
+                        <Button Content="多选分类…" Click="ChooseCategories"/>
+                    </WrapPanel>
+                </StackPanel>
+                <Grid x:Name="DialogueContent">
+                <DataGrid x:Name="Rows" Visibility="Collapsed" AutoGenerateColumns="False" SelectionMode="Extended"
+                          HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EBEFF4"
+                          EnableRowVirtualization="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                          BeginningEdit="BeginDialogueCellEdit" CellEditEnding="EndDialogueCellEdit"
+                          SelectionChanged="RowSelectionChanged" MouseDoubleClick="LocateRow"
+                          ContextMenuOpening="OpenRowMenu">
+                    <DataGrid.ContextMenu><ContextMenu/></DataGrid.ContextMenu>
+                    <DataGrid.RowStyle>
+                        <Style TargetType="DataGridRow">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCurrentDialogue}" Value="True">
+                                    <Setter Property="Background" Value="#D9ECFF"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGrid.RowStyle>
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="开始" Binding="{Binding StartText}" Width="90" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="结束" Binding="{Binding EndText}" Width="90" IsReadOnly="True"/>
+                        <DataGridTextColumn Header="分类" Binding="{Binding CategoryLabel}" Width="85" IsReadOnly="True"/>
+                        <DataGridTemplateColumn x:Name="DialogueTextColumn" Header="内容" SortMemberPath="Label" Width="*" MinWidth="120">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Label}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                            <DataGridTemplateColumn.CellEditingTemplate>
+                                <DataTemplate>
+                                    <TextBox x:Name="InlineTextEditor" Text="{Binding Label, Mode=OneWay}" MaxLength="10000"
+                                             Loaded="FocusDialogueEditor" VerticalContentAlignment="Center"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellEditingTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="标注 / 评分" Binding="{Binding Details}" Width="90" IsReadOnly="True"/>
+                        <DataGridTemplateColumn x:Name="QuickDialogueColumn" Header="快捷标注" Width="194" IsReadOnly="True">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsDialogue}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <Button Content="{Binding PlayerCaption}" Width="57" Padding="2,0" MinHeight="23" Margin="1,0,2,0"
+                                                Click="ShowInlinePlayerMenu" ToolTip="修改玩家"/>
+                                        <ToggleButton Content="高兴" IsChecked="{Binding Happy, Mode=OneWay}" Tag="happy" Width="32" Click="MarkInlineEmotion"/>
+                                        <ToggleButton Content="生气" IsChecked="{Binding Angry, Mode=OneWay}" Tag="angry" Width="32" Click="MarkInlineEmotion"/>
+                                        <ToggleButton Content="专注" IsChecked="{Binding Focused, Mode=OneWay}" Tag="focused" Width="32" Click="MarkInlineEmotion"/>
+                                        <ToggleButton Content="无语" IsChecked="{Binding Speechless, Mode=OneWay}" Tag="speechless" Width="32" Click="MarkInlineEmotion"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <DockPanel x:Name="DialoguePane">
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                        <WrapPanel Margin="4,0">
+                            <RadioButton x:Name="SourceDialogues" GroupName="DialogueViews" Content="识别对话" Tag="source" IsChecked="True" Checked="SwitchDialogueView" Style="{StaticResource DialogueTab}"/>
+                            <RadioButton x:Name="PreviewDialogues" GroupName="DialogueViews" Content="预览对话" Tag="preview" Checked="SwitchDialogueView" Style="{StaticResource DialogueTab}"/>
+                            <RadioButton GroupName="DialogueViews" Content="重叠检查" Tag="overlaps" Checked="SwitchDialogueView" Style="{StaticResource DialogueTab}"/>
+                        </WrapPanel>
+                        <WrapPanel Margin="7,4">
+                            <TextBlock Text="玩家方案" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <ComboBox x:Name="PlayerProfilePicker" MinWidth="120" DisplayMemberPath="Name" SelectionChanged="ChangePlayerProfile"/>
+                            <Button Content="增加玩家" Click="AddPlayerFromPane"/>
+                            <Button Content="批量修改对话" Click="BatchDialogueFromPane"/>
+                            <Button x:Name="SaveDialogueButton" Content="保存原始对话修改" Click="SaveDialogueChanges" IsEnabled="False"/>
+                        </WrapPanel>
+                        <WrapPanel x:Name="DialoguePlayerRoster" Margin="7,0,7,4"/>
+                        <StackPanel Margin="7,0,7,5">
+                            <TextBox x:Name="DialogueSearch" MinHeight="24" Margin="0,0,0,4" VerticalContentAlignment="Center"
+                                     TextChanged="ChangeDialogueFilters" ToolTip="搜索对白文字"/>
+                            <UniformGrid Columns="2">
+                                <ComboBox x:Name="DialogueSpeaker" SelectionChanged="ChangeDialogueFilters" ToolTip="按玩家或说话人筛选"/>
+                                <ComboBox x:Name="DialogueEmotion" Margin="0" DisplayMemberPath="Name" SelectionChanged="ChangeDialogueFilters" ToolTip="按表情筛选"/>
+                            </UniformGrid>
+                            <DockPanel Margin="0,4,0,0">
+                                <CheckBox DockPanel.Dock="Right" x:Name="FollowDialogue" Content="跟随" IsChecked="True"/>
+                                <TextBlock Text="最低对话音量" VerticalAlignment="Center" FontSize="11" Margin="0,0,4,0" DockPanel.Dock="Left"/>
+                                <TextBlock x:Name="DialogueVolumeValue" Text="全部" VerticalAlignment="Center" FontSize="11" Margin="3,0" DockPanel.Dock="Right"/>
+                                <Slider x:Name="DialogueVolume" Minimum="-120" Maximum="0" Value="-120" TickFrequency="1"
+                                        IsSnapToTickEnabled="True" ValueChanged="ChangeDialogueVolume"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </StackPanel>
+                    <ListBox x:Name="DialogueCards" BorderBrush="#CDD9E7" Background="#EDF3FA"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                             PreviewMouseRightButtonDown="ChooseDialogueForMenu" ContextMenuOpening="OpenRowMenu">
+                        <ListBox.ContextMenu><ContextMenu/></ListBox.ContextMenu>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="1"/>
+                                <Setter Property="Margin" Value="2,2,2,0"/>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{Binding Brush}" BorderThickness="3,0,0,0" CornerRadius="3" Padding="8,4"
+                                        PreviewMouseLeftButtonDown="ClickDialogueCard">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="White"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsCurrentDialogue}" Value="True"><Setter Property="Background" Value="#D9ECFF"/></DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <StackPanel>
+                                        <WrapPanel>
+                                            <Border Background="{Binding Brush}" CornerRadius="3" Padding="5,1" Margin="0,0,7,0">
+                                                <TextBlock Text="{Binding DialogueRole}" Foreground="{Binding Ink}" FontWeight="SemiBold"/>
+                                            </Border>
+                                            <Button Padding="3,0" MinHeight="20" Margin="0,0,7,0" Content="{Binding DialogueTime}" Click="LocateDialogueCard" ToolTip="定位到此句"/>
+                                            <TextBlock Text="{Binding DialogueNotice}" Foreground="#974B16" VerticalAlignment="Center"/>
+                                        </WrapPanel>
+                                        <Grid Margin="0,4,0,4">
+                                            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" FontSize="14"
+                                                       ToolTip="单击定位，预览对白可双击编辑"/>
+                                            <TextBox Visibility="Collapsed" TextWrapping="Wrap" FontSize="14" MaxLength="10000"
+                                                     PreviewKeyDown="FinishDialogueCardEdit" LostKeyboardFocus="LeaveDialogueCardEdit"/>
+                                        </Grid>
+                                        <WrapPanel>
+                                            <ItemsControl ItemsSource="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}">
+                                                <ItemsControl.Style>
+                                                    <Style TargetType="ItemsControl">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers><DataTrigger Binding="{Binding CanPickPlayer}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                                                    </Style>
+                                                </ItemsControl.Style>
+                                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="{Binding Badge}" ToolTip="{Binding Name}" MinWidth="25" MinHeight="22"
+                                                                Padding="4,0" Margin="0,0,3,1" Background="{Binding Brush}" Foreground="{Binding Ink}"
+                                                                Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                                                Click="AssignDialogueChip"/>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <ToggleButton Content="高兴" IsChecked="{Binding Happy, Mode=OneWay}" Tag="happy" Padding="4,0" Margin="2,0,2,1" Click="MarkInlineEmotion"/>
+                                            <ToggleButton Content="生气" IsChecked="{Binding Angry, Mode=OneWay}" Tag="angry" Padding="4,0" Margin="0,0,2,1" Click="MarkInlineEmotion"/>
+                                            <ToggleButton Content="专注" IsChecked="{Binding Focused, Mode=OneWay}" Tag="focused" Padding="4,0" Margin="0,0,2,1" Click="MarkInlineEmotion"/>
+                                            <ToggleButton Content="无语" IsChecked="{Binding Speechless, Mode=OneWay}" Tag="speechless" Padding="4,0" Margin="0,0,2,1" Click="MarkInlineEmotion"/>
+                                            <Button Content="⋯" ToolTip="更多表情" AutomationProperties.Name="更多表情"
+                                                    Padding="4,0" MinHeight="22" Margin="0,0,2,1" Click="EditDialogueCardMarks"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+                </Grid>
+            </DockPanel>
+            <Border Grid.Column="0" HorizontalAlignment="Right" Width="2" Background="#C6C8CD" IsHitTestVisible="False"/>
+            <Border x:Name="PreviewLibrary" Grid.Column="2" Background="#F3F3F3" BorderBrush="#C6C8CD" BorderThickness="2,0,0,0">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Height="36" Background="#E9E9EB">
+                        <Button x:Name="LibraryCollapseButton" DockPanel.Dock="Right" Content="▶" Click="CollapseLibrary" Width="28" Padding="0" Margin="4"/>
+                        <Button x:Name="LibraryActionsButton" DockPanel.Dock="Right" Content="⋯" Click="ShowLibraryActions" Width="28" Padding="0" Margin="4"/>
+                        <TextBlock x:Name="LibraryHeading" Text="预览轨道库" FontWeight="SemiBold" VerticalAlignment="Center" Margin="9,0,0,0"/>
+                    </DockPanel>
+                    <ScrollViewer x:Name="LibraryBody" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <TextBlock x:Name="EmptyLibrary" Text="新建预览轨道后，可在这里保存和恢复。" TextWrapping="Wrap" Foreground="#5F636B" Margin="8"/>
+                            <ItemsControl x:Name="LibraryCards">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="#DDDFE3" BorderThickness="0,0,0,1" Padding="8">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Style.Triggers><DataTrigger Binding="{Binding IsOpen}" Value="True"><Setter Property="Background" Value="#EEE8FA"/></DataTrigger></Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontSize="11" Foreground="#5F636B" Margin="0,4"/>
+                                                <WrapPanel>
+                                                    <Button Content="复制为新预览" Tag="复制" Click="LibraryTrackAction" Margin="0,2,4,2"/>
+                                                    <Button Content="重命名" Tag="重命名" Click="LibraryTrackAction" Margin="0,2,4,2"/>
+                                                    <Button Content="删除" Tag="删除" Click="LibraryTrackAction" Margin="0,2,4,2"/>
+                                                </WrapPanel>
+                                                <WrapPanel>
+                                                    <WrapPanel.Style>
+                                                        <Style TargetType="WrapPanel">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsOpen}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </WrapPanel.Style>
+                                                    <Button Content="恢复" Click="OpenLibraryTrack" Margin="0,2,4,2"/>
+                                                </WrapPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </DockPanel>
+</Window>

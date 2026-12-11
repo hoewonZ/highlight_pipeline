@@ -1,0 +1,2 @@
+# Optional Jianying draft inspection support, installed in .venv-gpu.
+pyjianyingdraft @ https://github.com/aoguai/pyJianYingDraft/archive/69cee12ae3f7442416df16acdf368ae574764811.zip

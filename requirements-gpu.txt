@@ -1,0 +1,21 @@
+# Install torch/torchvision/torchaudio from the cu128 index first (setup_gpu.bat).
+torch==2.8.0
+torchvision==0.23.0
+torchaudio==2.8.0
+numpy==1.26.4
+scipy>=1.11,<2
+faster-whisper==1.2.1
+OpenCC==1.1.9
+ctranslate2>=4.6,<5
+transformers==5.13.0
+# Newer Hub releases require Click versions that conflict with PySceneDetect 0.6.
+huggingface-hub==1.10.0
+accelerate>=1.6,<2
+bitsandbytes>=0.48,<1
+qwen-vl-utils>=0.0.14,<1
+demucs==4.0.1
+librosa>=0.11,<1
+soundfile>=0.13,<1
+scenedetect>=0.6.7,<0.7
+opencv-python>=4.10,<4.12
+Pillow>=10,<13

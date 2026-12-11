@@ -1,0 +1,96 @@
+<Window x:Class="WindowsTimeline.DraftExportWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="导出剪映草稿" Width="850" Height="665" MinWidth="700" MinHeight="500"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="#F4F6FA"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="MinHeight" Value="30"/>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Padding" Value="5,4"/>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="MinHeight" Value="30"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#D8DFEA" BorderThickness="0,1,0,0" Padding="20,12">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="OpenOutput" Content="打开位置" Click="OpenOutputClick" Visibility="Collapsed" Margin="0,0,8,0"/>
+                    <Button x:Name="Confirm" Content="导出草稿" Click="ExportClick" IsDefault="True"
+                            Background="#1C5BB5" Foreground="White" BorderBrush="#174D99" Margin="0,0,8,0"/>
+                    <Button x:Name="Cancel" Content="取消" Click="CancelClick" IsCancel="True"/>
+                </StackPanel>
+                <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="Status" TextWrapping="Wrap" Foreground="#34435B"/>
+                    <ProgressBar x:Name="Progress" Height="4" IsIndeterminate="True" Visibility="Collapsed" Margin="0,6,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <Grid x:Name="Inputs" Margin="20,18">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="5*"/>
+                <ColumnDefinition Width="6*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Margin="0,0,18,0">
+                <Border Background="#192437" BorderBrush="#172031" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
+                    <Grid Height="202">
+                        <TextBlock x:Name="CoverMessage" Foreground="#C5D3E8" Text="正在读取封面…" TextWrapping="Wrap"
+                                   Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Image x:Name="CoverImage" Stretch="Uniform"/>
+                    </Grid>
+                </Border>
+                <TextBlock Text="封面" FontWeight="SemiBold" Margin="0,14,0,5"/>
+                <Button Content="编辑封面…" Click="EditCoverClick" HorizontalAlignment="Left"/>
+                <Button x:Name="EditLayout" Content="编辑布局…" Click="EditLayoutClick" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+                <TextBlock x:Name="LayoutStatus" Margin="0,5,0,0" Foreground="#536781" TextWrapping="Wrap"/>
+            </StackPanel>
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="草稿名称" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                    <TextBox x:Name="DraftName"/>
+                    <TextBlock x:Name="TargetPath" Foreground="#536781" FontSize="12"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                               Margin="0,5,0,0"/>
+                    <CheckBox x:Name="OverwriteDraft" Content="同名草稿目录已存在，覆盖现有草稿"
+                              Visibility="Collapsed" Margin="0,8,0,0" Foreground="#8A4217"/>
+                    <TextBlock Text="预览轨" FontWeight="SemiBold" Margin="0,11,0,5"/>
+                    <ComboBox x:Name="Tracks" DisplayMemberPath="Name" SelectionChanged="TrackChanged"/>
+                    <Separator Margin="0,13,0,9"/>
+                    <DockPanel>
+                        <Button x:Name="EditDefaults" DockPanel.Dock="Right" Content="编辑…" Click="EditDefaultsClick"/>
+                        <CheckBox x:Name="UseDefaults" Content="使用默认配置" VerticalAlignment="Center" Click="DefaultsChanged"/>
+                    </DockPanel>
+                    <CheckBox x:Name="UsePlayerProfile" Content="使用玩家配置" Margin="0,12,0,0" Click="PlayerProfileChanged"
+                              ToolTipService.ShowOnDisabled="True"/>
+                    <ComboBox x:Name="PlayerProfiles" DisplayMemberPath="Name" Margin="0,6,0,0" Visibility="Collapsed"
+                              SelectionChanged="PlayerProfileSelectionChanged"/>
+                    <StackPanel x:Name="PlayerOptions" Visibility="Collapsed" Margin="0,8,0,0">
+                        <TextBlock x:Name="PlayerOptionsStatus" Foreground="#536781" TextWrapping="Wrap"/>
+                        <ItemsControl x:Name="PlayerRows">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,0,0,7">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <CheckBox Content="陪伴表情" IsChecked="{Binding Companion, Mode=OneWay}"
+                                                      Click="PlayerOptionChanged" Tag="companion" Margin="0,0,14,0"/>
+                                            <CheckBox Content="水平翻转" IsChecked="{Binding Flip, Mode=OneWay}"
+                                                      Click="PlayerOptionChanged" Tag="flip_horizontal"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</Window>

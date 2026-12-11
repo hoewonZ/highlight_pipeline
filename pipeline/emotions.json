@@ -1,0 +1,142 @@
+{
+  "happy": {
+    "name": "Happy",
+    "label": "高兴",
+    "gif": "happy.gif",
+    "source_image": "Laughter.png",
+    "common": true
+  },
+  "angry": {
+    "name": "Anger",
+    "label": "生气",
+    "gif": "angry.gif",
+    "source_image": "Anger.png",
+    "common": true
+  },
+  "focused": {
+    "name": "Focus",
+    "label": "专注",
+    "gif": "focused.gif",
+    "source_image": "Focus.png",
+    "common": true
+  },
+  "speechless": {
+    "name": "Deadpan",
+    "label": "无语",
+    "gif": "speechless.gif",
+    "source_image": "Deadpan.png",
+    "common": true
+  },
+  "awe": {
+    "name": "Awe",
+    "label": "惊叹",
+    "gif": "awe.gif",
+    "source_image": "Awe.png",
+    "common": false
+  },
+  "blunder": {
+    "name": "Blunder",
+    "label": "失误",
+    "gif": "blunder.gif",
+    "source_image": "Blunder.png",
+    "common": false
+  },
+  "defeat": {
+    "name": "Defeat",
+    "label": "失败",
+    "gif": "defeat.gif",
+    "source_image": "Defeat.png",
+    "common": false
+  },
+  "eureka": {
+    "name": "Eureka",
+    "label": "顿悟",
+    "gif": "eureka.gif",
+    "source_image": "Eureka.png",
+    "common": false
+  },
+  "facepalm": {
+    "name": "Facepalm",
+    "label": "捂脸",
+    "gif": "facepalm.gif",
+    "source_image": "Facepalm.png",
+    "common": false
+  },
+  "fright": {
+    "name": "Fright",
+    "label": "惊恐",
+    "gif": "fright.gif",
+    "source_image": "Fright.png",
+    "common": false
+  },
+  "idea": {
+    "name": "Idea",
+    "label": "灵感",
+    "gif": "idea.gif",
+    "source_image": "Idea.png",
+    "common": false
+  },
+  "laughter": {
+    "name": "Laughter",
+    "label": "大笑",
+    "gif": "laughter.gif",
+    "source_image": "Laughter.png",
+    "common": false
+  },
+  "playing": {
+    "name": "Playing",
+    "label": "游玩",
+    "gif": "playing.gif",
+    "source_image": "Playing.png",
+    "common": true
+  },
+  "praise": {
+    "name": "Praise",
+    "label": "赞赏",
+    "gif": "praise.gif",
+    "source_image": "Praise.png",
+    "common": false
+  },
+  "relief": {
+    "name": "Relief",
+    "label": "释然",
+    "gif": "relief.gif",
+    "source_image": "Relief.png",
+    "common": false
+  },
+  "shock": {
+    "name": "Shock",
+    "label": "震惊",
+    "gif": "shock.gif",
+    "source_image": "Shock.png",
+    "common": false
+  },
+  "slam": {
+    "name": "Slam",
+    "label": "猛击",
+    "gif": "slam.gif",
+    "source_image": "Slam.png",
+    "common": false
+  },
+  "tilt": {
+    "name": "Tilt",
+    "label": "上头",
+    "gif": "tilt.gif",
+    "source_image": "Tilt.png",
+    "common": false
+  },
+  "victory": {
+    "name": "Victory",
+    "label": "胜利",
+    "gif": "victory.gif",
+    "source_image": "Victory.png",
+    "common": false
+  },
+  "waiting": {
+    "name": "Waiting",
+    "label": "等待",
+    "gif": "waiting.gif",
+    "source_image": "Waiting.png",
+    "common": false
+  }
+}

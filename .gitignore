@@ -1,0 +1,43 @@
+# Local environments, downloaded models/native binaries and diagnostics
+/.venv*/
+/models/
+/audit_run/
+/x/
+/.gui_settings.json
+/.workbench_recent.json
+/.workbench_tasks/
+/.player_settings.json
+/.player_profiles.json
+/.jianying_gui_settings.json
+**/jianying_config.json
+**/preview_tracks.json
+.env
+.env.*
+
+# Pipeline work directories contain generated data only
+**/tmp/
+**/result/
+
+# Generated standalone preview containing embedded recording data
+**/timeline.html
+!/timeline.html
+
+# Python caches and local test state
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local recordings and derived audio
+*.mkv
+*.mp4
+*.mov
+*.avi
+*.flv
+*.ts
+*.webm
+*.wav
+*.mp3
+*.flac
+*.log

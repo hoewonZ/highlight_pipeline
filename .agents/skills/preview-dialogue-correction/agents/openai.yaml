@@ -1,0 +1,4 @@
+interface:
+  display_name: "预览对话纠错"
+  short_description: "依据预览对白上下文纠错并统一转为简体中文，游戏只处理玩家对白"
+  default_prompt: "使用 $preview-dialogue-correction，按目标预览对白的上下文、同音字和术语纠错并转为简体中文。生成预览时，先核对并提交结果，等我确认后再写入。游戏只处理玩家对白。"

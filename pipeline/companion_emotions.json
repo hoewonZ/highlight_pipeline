@@ -1,0 +1,22 @@
+{
+  "happy": "Cheer.png",
+  "angry": "Reassure.png",
+  "focused": "Listen.png",
+  "speechless": "Listen.png",
+  "awe": "Applaud.png",
+  "blunder": "Encourage.png",
+  "defeat": "Reassure.png",
+  "eureka": "Encourage.png",
+  "facepalm": "Reassure.png",
+  "fright": "Concern.png",
+  "idea": "Encourage.png",
+  "laughter": "Laugh.png",
+  "playing": "Chat.png",
+  "praise": "Applaud.png",
+  "relief": "Reassure.png",
+  "shock": "Concern.png",
+  "slam": "Cheer.png",
+  "tilt": "Concern.png",
+  "victory": "Cheer.png",
+  "waiting": "Listen.png"
+}

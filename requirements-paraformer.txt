@@ -1,0 +1,4 @@
+# Install after requirements-gpu.txt; Paraformer uses CPU INT8 ONNX.
+funasr==1.4.26
+sherpa-onnx==2.0.1
+sherpa-onnx-core==2.0.1

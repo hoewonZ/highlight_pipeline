@@ -1,0 +1,93 @@
+<Window x:Class="WindowsTimeline.DraftLayoutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="编辑草稿布局" Width="1040" Height="720" MinWidth="780" MinHeight="560"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="#F4F6FA"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13">
+    <Window.Resources>
+        <Style TargetType="Button"><Setter Property="Padding" Value="10,5"/></Style>
+        <Style TargetType="ComboBox"><Setter Property="MinHeight" Value="27"/></Style>
+        <Style TargetType="TextBox"><Setter Property="Padding" Value="4,3"/></Style>
+    </Window.Resources>
+    <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Background="White" Margin="0,0,0,1">
+            <StackPanel Orientation="Horizontal" Margin="14,8">
+                <CheckBox x:Name="Classic" Content="经典布局" VerticalAlignment="Center" Click="ClassicChanged"/>
+                <CheckBox x:Name="ShowAll" Content="预览所有勾选人物" Margin="20,0,0,0"
+                          VerticalAlignment="Center" Click="Draw"/>
+            </StackPanel>
+        </DockPanel>
+        <DockPanel DockPanel.Dock="Bottom" Background="White">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,9">
+                <Button Content="取消" IsCancel="True" Margin="0,0,8,0"/>
+                <Button Content="保存布局" Click="Apply" Background="#1C5BB5" Foreground="White"/>
+            </StackPanel>
+            <TextBlock x:Name="Hint" VerticalAlignment="Center" Foreground="#435775" Margin="15,0"
+                       TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <Grid Margin="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="274"/>
+            </Grid.ColumnDefinitions>
+            <Border Background="#111827" CornerRadius="6" ClipToBounds="True" Margin="0,0,12,0">
+                <Canvas x:Name="Stage" Background="Transparent" SizeChanged="Draw" ClipToBounds="True"
+                        MouseLeftButtonDown="StartDrag" MouseMove="MoveDrag" MouseLeftButtonUp="EndDrag"
+                        LostMouseCapture="LostDrag"/>
+            </Border>
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="0,0,10,0">
+                    <TextBlock Text="预览人物" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="People" DisplayMemberPath="Name" SelectionChanged="SelectPerson"/>
+                    <CheckBox x:Name="Enabled" Content="导出该人物的对白和表情" Click="PersonOption" Margin="0,8,0,0" Tag="enabled"/>
+                    <TextBlock Text="当前选中" FontWeight="SemiBold" Margin="0,14,0,4"/>
+                    <ComboBox x:Name="Elements" DisplayMemberPath="Name" SelectionChanged="SelectElement"/>
+                    <DockPanel Margin="0,10,0,0">
+                        <TextBlock x:Name="ScaleLabel" DockPanel.Dock="Right" Foreground="#536781"/>
+                        <TextBlock Text="缩放"/>
+                    </DockPanel>
+                    <Slider x:Name="Scale" Minimum="2" Maximum="500" TickFrequency="1" SmallChange="1"
+                            LargeChange="10" ValueChanged="ScaleChanged" Margin="0,6,0,4"/>
+                    <StackPanel x:Name="AvatarOptions">
+                        <Separator Margin="0,8"/>
+                        <TextBlock Text="头像与表情" FontWeight="SemiBold"/>
+                        <CheckBox x:Name="CustomAvatar" Content="经典布局中使用自定义头像位置" Click="PersonOption"
+                                  Tag="custom_avatar_position" Margin="0,7,0,0"/>
+                        <CheckBox x:Name="Companion" Content="使用陪伴表情" Click="PersonOption" Tag="companion" Margin="0,7,0,0"/>
+                        <CheckBox x:Name="Flip" Content="水平翻转" Click="PersonOption" Tag="flip_horizontal" Margin="0,7,0,0"/>
+                        <TextBlock Text="表情文件夹" Margin="0,9,0,4"/>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="浏览…" Click="BrowseDirectory" Margin="5,0,0,0"/>
+                            <TextBox x:Name="ExpressionDirectory" LostKeyboardFocus="CommitDirectory"/>
+                        </DockPanel>
+                        <TextBlock Text="头像所在轨道" Margin="0,8,0,4"/>
+                        <ComboBox x:Name="Side" DisplayMemberPath="Name" SelectionChanged="ChangeSide"/>
+                        <Button x:Name="Recenter" Content="表情回到画布中央" Click="RecenterClick" Margin="0,9,0,0"/>
+                    </StackPanel>
+                    <StackPanel x:Name="SubtitleOptions">
+                        <Separator Margin="0,8"/>
+                        <TextBlock Text="字幕样式" FontWeight="SemiBold"/>
+                        <TextBlock Text="对齐方式" Margin="0,6,0,4"/>
+                        <ComboBox x:Name="Alignment" DisplayMemberPath="Name" SelectionChanged="ChangeAlignment"/>
+                        <TextBlock Text="字体" Margin="0,7,0,4"/>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="浏览…" Click="BrowseFont" Margin="5,0,0,0"/>
+                            <ComboBox x:Name="FontChoice" DisplayMemberPath="Name" SelectionChanged="ChangeFont"/>
+                        </DockPanel>
+                        <TextBlock Text="字号" Margin="0,7,0,4"/>
+                        <TextBox x:Name="FontSizeField" LostKeyboardFocus="CommitStyle" PreviewKeyDown="StyleKey"/>
+                        <TextBlock Text="颜色" Margin="0,7,0,4"/>
+                        <DockPanel>
+                            <ComboBox x:Name="ColorChoices" DockPanel.Dock="Right" DisplayMemberPath="Name" Width="80"
+                                      SelectionChanged="ChangeColor" Margin="5,0,0,0"/>
+                            <TextBox x:Name="ColorField" LostKeyboardFocus="CommitStyle" PreviewKeyDown="StyleKey"/>
+                        </DockPanel>
+                        <TextBlock Text="花字" Margin="0,7,0,4"/>
+                        <ComboBox x:Name="EffectChoice" DisplayMemberPath="Name" SelectionChanged="ChangeEffect"/>
+                        <Button Content="将字幕样式应用到所有人物" Click="ApplyStyleToAll" Margin="0,9,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</Window>
