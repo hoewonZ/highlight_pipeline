@@ -413,7 +413,12 @@
                             <ComboBox x:Name="PlayerProfilePicker" MinWidth="120" DisplayMemberPath="Name" SelectionChanged="ChangePlayerProfile"/>
                             <Button Content="增加玩家" Click="AddPlayerFromPane"/>
                             <Button Content="批量修改对话" Click="BatchDialogueFromPane"/>
-                            <Button x:Name="SaveDialogueButton" Content="保存原始对话修改" Click="SaveDialogueChanges" IsEnabled="False"/>
+                            <Button x:Name="SaveDialogueButton" Content="保存源对白" Click="SaveDialogueChanges" IsEnabled="False"
+                                    ToolTip="只保存原始识别对白的修改"/>
+                            <Button x:Name="SavePreviewDialogueButton" Content="保存当前预览" Click="SaveLibraryTrack"
+                                    Visibility="Collapsed" IsEnabled="{Binding IsModified, FallbackValue=False}"
+                                    Style="{StaticResource SaveStatusButton}" Tag="{Binding IsModified}"
+                                    ToolTip="保存当前预览轨的全部修改，不改原始对白"/>
                         </WrapPanel>
                         <WrapPanel x:Name="DialoguePlayerRoster" Margin="7,0,7,4"/>
                         <StackPanel Margin="7,0,7,5">

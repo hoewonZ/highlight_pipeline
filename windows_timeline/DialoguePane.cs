@@ -59,6 +59,8 @@ public partial class TimelineWindow
         double oldOffset = resetScroll ? 0 : scroller?.VerticalOffset ?? 0;
         var current = CurrentPreview;
         bool usePreview = dialogueView != "source";
+        SaveDialogueButton.Visibility = usePreview ? Visibility.Collapsed : Visibility.Visible;
+        SavePreviewDialogueButton.Visibility = usePreview ? Visibility.Visible : Visibility.Collapsed;
         var rows = (usePreview ? allRows.Where(row => row.IsPreview && row.IsDialogue) :
             ViewKey == "all" || ViewKey == "voice" ? allRows.Where(row => !row.IsPreview && row.IsDialogue) :
             SourceRows().Where(row => row.IsDialogue)).OrderBy(row => row.Start).ThenBy(row => row.End).ToArray();

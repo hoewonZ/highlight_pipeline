@@ -138,6 +138,7 @@ public partial class TimelineWindow
         EmptyLibrary.Visibility = cards.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         var active = cards.FirstOrDefault(card => card.IsOpen);
         ActivePreviewActions.DataContext = active;
+        SavePreviewDialogueButton.DataContext = active;
         ActivePreviewActions.Visibility = active == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
