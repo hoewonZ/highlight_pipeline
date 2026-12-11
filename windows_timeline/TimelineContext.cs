@@ -196,18 +196,35 @@ public partial class TimelineWindow
             else
                 AddContext(menu, "新建预览轨道并加入", () => AddToPreview([row]));
         }
+        var current = CurrentPreview;
+        var otherTracks = new MenuItem
+        {
+            Header = row.IsPreview ? "复制到其他预览轨" : current is null ? "加入预览轨" : "加入其他预览轨"
+        };
         foreach (var track in tracks)
         {
             bool added = track.Objects("clips").Any(clip => clip.Str("src") == row.Id);
-            string name = "「" + track.Str("name") + "」";
+            bool active = current?.Str("id") == track.Str("id");
+            string trackName = "「" + track.Str("name") + "」";
+            if (row.IsPreview && active)
+                continue; // Already editing this track; there is nothing to add to it.
+
+            // Put the common action at the top level. Secondary destinations
+            // no longer make the context menu grow with the number of previews.
+            bool primary = !row.IsPreview && (active || tracks.Length == 1);
+            ItemsControl destination = primary ? menu : otherTracks;
+            string name = active ? "当前预览轨 " + trackName : trackName;
             if (review)
             {
-                AddContext(menu, $"已试听，按当前时间确认并加入{name}", () => AddToPreview([row], true, track), !added);
-                AddContext(menu, $"加入{name}待复核编辑", () => AddToPreview([row], false, track), !added);
+                AddContext(destination, $"已试听，按当前时间确认并加入{name}", () => AddToPreview([row], true, track), !added);
+                AddContext(destination, $"加入{name}待复核编辑", () => AddToPreview([row], false, track), !added);
             }
             else
-                AddContext(menu, "加入" + name + (added ? "（已添加）" : ""), () => AddToPreview([row], target: track), !added);
+                AddContext(destination, (row.IsPreview ? "复制到" : "加入") + name
+                           + (added ? "（已添加）" : ""), () => AddToPreview([row], target: track, keepCurrentView: row.IsPreview), !added);
         }
+        if (otherTracks.Items.Count > 0)
+            menu.Items.Add(otherTracks);
         if (CanAssignPlayer(row))
         {
             var players = new MenuItem { Header = "分配玩家" };

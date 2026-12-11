@@ -533,7 +533,8 @@ public partial class TimelineWindow
         });
     }
 
-    private void AddToPreview(TimelineRow[] selected, bool? confirmTiming = null, JsonObject? target = null)
+    private void AddToPreview(TimelineRow[] selected, bool? confirmTiming = null, JsonObject? target = null,
+        bool keepCurrentView = false)
     {
         if (session == null || busy)
             return;
@@ -572,7 +573,7 @@ public partial class TimelineWindow
                 foreach (var item in hidden.Where(item => item?.ToString() == row.Kind + ":" + row.Category).ToArray())
                     hidden.Remove(item);
         }
-        RefreshViews(target.Str("id"));
+        RefreshViews(keepCurrentView ? ViewKey : target.Str("id"));
         Status.Text = $"已加入 {additions.Length} 个片段" +
             (selected.Length > eligible.Length ? $"，跳过 {selected.Length - eligible.Length} 个待复核或事件片段" : "");
     }
