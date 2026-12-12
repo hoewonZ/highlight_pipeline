@@ -17,6 +17,8 @@ description: 分析游戏视频概况、事件得分、原片分布和全片节�
 
 游戏未指明重心时采用[战斗高光](../../references/game-editing-styles.md#根据当前素材推荐方案)，优先实战与本局玩家反应。素材从中途开始时只呈现可核验的前情。
 
+从[预设索引](../../references/game-editing-styles.md#可选剪辑预设)读取本次使用的预设及其引用的卡内风格；需要时按用户要求调整组合。预设不替换原有覆盖、专项或确认要求。
+
 | 任务／素材 | 按需读取 |
 | --- | --- |
 | 所有选段任务 | [通用选段与核验](references/editing-decisions.md)、[通用风格与篇幅](../../references/editing-styles.md) |
