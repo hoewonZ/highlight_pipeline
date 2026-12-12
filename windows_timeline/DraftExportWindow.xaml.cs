@@ -64,6 +64,7 @@ public partial class DraftExportWindow : Window
     private readonly JsonObject info;
     private readonly double cursor;
     private readonly Dictionary<string, JsonObject> layoutEdits = new();
+    private string? layoutSavedTrack;
     private readonly Dictionary<string, JsonObject> coverEdits = new();
     private JsonObject parameters = new();
     private JsonObject selectedStreams = new();
@@ -115,6 +116,8 @@ public partial class DraftExportWindow : Window
         var overrides = UseDefaults.IsChecked == true ? (JsonObject)info["defaults"]! : parameters;
         foreach (var (key, value) in overrides)
             values[key] = value?.DeepClone();
+        if (UseDefaults.IsChecked == true && info.Flag("project_layout_mode"))
+            values["classic_layout"] = info["settings"]!["classic_layout"]?.DeepClone();
         return values;
     }
 
@@ -298,8 +301,12 @@ public partial class DraftExportWindow : Window
         }
     }
 
-    private void UpdateLayoutStatus(TrackChoice track) => LayoutStatus.Text =
-        layoutEdits.ContainsKey(track.Track.Str("id")) ? "已应用本次草稿的布局修改。" : "";
+    private void UpdateLayoutStatus(TrackChoice track)
+    {
+        string key = track.Track.Str("id");
+        LayoutStatus.Text = layoutSavedTrack == key ? "已保存为项目布局。" :
+            layoutEdits.ContainsKey(key) ? "已应用本次草稿的布局修改。" : "";
+    }
 
     private Task<JsonObject> VideoRequest(string action) => DraftExportBackend.Request(root, python, new JsonObject
     {
@@ -336,9 +343,30 @@ public partial class DraftExportWindow : Window
             string key = track.Track.Str("id");
             var editor = new DraftLayoutWindow(info, layoutEdits.GetValueOrDefault(key), root,
                 GetVideoPreviewInfo, GetLayoutFrame) { Owner = this };
-            if (editor.ShowDialog() == true && editor.Edits.Count > 0)
+            if (editor.ShowDialog() == true)
             {
-                layoutEdits[key] = editor.Edits;
+                if (editor.Edits.Count > 0)
+                {
+                    layoutEdits[key] = editor.Edits;
+                    if (layoutSavedTrack == key)
+                        layoutSavedTrack = null;
+                }
+                if (editor.SaveToProject)
+                {
+                    var save = Request("save-project-layout", track);
+                    save["settings"] = Settings();
+                    save["speech"] = speech.DeepClone();
+                    save["visual_layout"] = editor.Edits.DeepClone();
+                    var result = await DraftExportBackend.Request(root, python, save);
+                    var layout = (JsonObject)result["layout"]!;
+                    var projectSettings = (JsonObject)info["settings"]!;
+                    foreach (var (name, value) in layout)
+                        projectSettings[name] = value?.DeepClone();
+                    if (parameters.ContainsKey("classic_layout"))
+                        parameters["classic_layout"] = layout["classic_layout"]?.DeepClone();
+                    info["project_layout_mode"] = true;
+                    layoutSavedTrack = key;
+                }
                 _ = RefreshPlayerOptions();
             }
         }

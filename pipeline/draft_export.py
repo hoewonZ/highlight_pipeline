@@ -48,6 +48,7 @@ FIELDS = [
     ("person_styles", "人物字幕样式", "object", {}),
 ]
 DEFAULT_PARAMETERS = {key for key, _, kind, *_ in FIELDS if kind in {"bool", "number", "choice"}}
+PROJECT_LAYOUT_KEYS = ("classic_layout", "layout_positions", "people", "person_styles")
 
 
 def read_object(path):
@@ -73,6 +74,39 @@ def save_defaults(values):
         settings = read_object(SETTINGS)
         settings["export_defaults"] = {**settings.get("export_defaults", {}), **values}
         write_json(SETTINGS, settings)
+
+
+def save_project_layout(workspace, track, settings, visual):
+    """Persist only the edited layout in the same format as the Tk workspace."""
+    path = workspace.resolve() / "jianying_config.json"
+    with resource_lock("draft-project-layout:" + os.path.normcase(str(path))):
+        project = read_object(path)
+        project["classic_layout"] = visual.get("classic_layout", settings["classic_layout"])
+        if type(project["classic_layout"]) is not bool:
+            raise ValueError("无效的草稿布局模式。")
+        people = project.get("people", {})
+        positions = project.get("layout_positions", {})
+        styles = project.get("person_styles", {})
+        for person in voice_people(track):
+            options = visual.get("people", {}).get(person, {})
+            layers = visual.get("layers", {}).get(person, {})
+            changes = {key: options[key] for key in ("gif_slot", "custom_avatar_position", "flip_horizontal")
+                       if key in options}
+            if "avatar" in layers:
+                key = f"gif_person_{person}"
+                positions[key] = layers["avatar"]
+                changes["gif_layout"] = key
+            if "subtitle" in layers:
+                key = f"text_person_{person}"
+                positions[key] = layers["subtitle"]
+                changes["text_slot"] = key.removeprefix("text_")
+            if "style" in layers:
+                styles[person] = {**(styles.get(person) or {}), **layers["style"]}
+            if changes:
+                people[person] = {**people.get(person, {}), **changes}
+        project.update(people=people, layout_positions=positions, person_styles=styles)
+        write_json(path, project)
+    return {key: project[key] for key in PROJECT_LAYOUT_KEYS}
 
 
 def schema():
@@ -119,6 +153,7 @@ def dialog_info(workspace, video):
                 if profile["players"] or profile["expression_directory"]]
     return {"fields": schema(), "settings": settings, "streams": streams, "player_profiles": profiles,
             "defaults": {key: defaults[key] for key in DEFAULT_PARAMETERS}, "use_defaults": defaults["use_defaults"],
+            "project_layout_mode": "classic_layout" in project,
             "title": str(project.get("project_name_base") or video.stem),
             "track_id": project.get("preview_track_id", ""), "cover_image": project.get("cover_image", ""),
             "cover_mode": project.get("cover_mode", ""), "has_custom_cover": isinstance(project.get("custom_cover"), dict)}
@@ -643,6 +678,8 @@ def handle(request, progress=None):
         return {"people": player_export_options(track, request["settings"], request.get("visual_layout"), profile)}
     if request["action"] == "layout":
         return layout_editor_data(track, request)
+    if request["action"] == "save-project-layout":
+        return {"layout": save_project_layout(workspace, track, request["settings"], request["visual_layout"])}
     return export_draft(workspace, video, preview, track, request, progress)
 
 

@@ -12,6 +12,8 @@
 
 ## 复测入口
 
+Windows 原生版的「编辑布局」可选择「仅本次导出」或「保存为项目布局」。后者把经典／自定义模式、已调整的头像位置和翻转、字幕位置和样式写入本项目的 `jianying_config.json`，同项目重新打开后可用；人物勾选、陪伴表情和素材目录的临时改动不会一并写入。
+
 - `python -m pytest -q tests/test_python_pipeline_parity.py tests/test_native_task_settings.py`：真实 Tk 与阶段一、两条音轨探测、同任务配置双向读写、停止任务。
 - `python -m pytest -q tests/test_python_draft_export_parity.py tests/test_draft_export_progress.py tests/test_draft_overwrite.py tests/test_jianying_cover.py`：真实 Tk 流程、共用导出阶段、逐轨封面、覆盖保护、草稿结构。Windows 加密/登记边界用替身时，不能替代剪映实机打开。
 - `node tests/check_timeline_line_edits.cjs`：HTML 编辑与真实预览 HTTP 写回、重新读取并进入共用草稿组装。

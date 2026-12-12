@@ -1,4 +1,9 @@
 from copy import deepcopy
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 from pipeline.draft_export import default_settings, layout_settings
@@ -43,3 +48,89 @@ class NativeDraftLayoutTests(unittest.TestCase):
     def test_explicitly_disabling_every_person_keeps_export_empty(self):
         edits = {"people": {self.person: {"enabled": False}}}
         self.assertEqual(layout_settings(self.track, self.settings, edits)["selected_people"], set())
+
+    def test_export_cli_saves_and_reopens_only_the_project_layout(self):
+        with TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            video = workspace / "source.mp4"
+            video.touch()  # Layout persistence and dialog-info loading do not decode media.
+            config = workspace / "jianying_config.json"
+            project = {
+                "audio_sources": {"recording": [1, 2]},
+                "cover_mode": "frame",
+                "classic_layout": True,
+                "subtitle_style": {"size": 17},
+                "people": {self.person: {"expression_directory": "unchanged"}, "player:other": {"gif_slot": "left"}},
+                "layout_positions": {"text_center": self.legacy},
+                "person_styles": {self.person: {"mode": "custom", "outline_width": 2}, "player:other": {"size": 13}},
+            }
+            config.write_text(json.dumps(project), encoding="utf-8")
+            second = workspace / "another-project"
+            second.mkdir()
+            other_config = second / config.name
+            other_config.write_text('{"classic_layout": true}', encoding="utf-8")
+            moved = {"transform": {"x": .22, "y": .06}, "scale": {"x": .67, "y": .67},
+                     "text_box": {"width": .65, "height": .15}, "text_align": "left"}
+            visual = {"classic_layout": False,
+                      "people": {self.person: {"custom_avatar_position": True, "gif_slot": "right",
+                                               "flip_horizontal": True, "enabled": False, "companion": True,
+                                               "expression_directory": "temporary"}},
+                      "layers": {self.person: {"avatar": moved, "subtitle": moved, "style": {"size": 21}},
+                                 "player:absent": {"avatar": moved}}}
+            track = {"id": "first", **self.track}
+            request = {"video": str(video), "preview": {"tracks": [track]}, "track_id": "first",
+                       "settings": default_settings({}), "visual_layout": visual}
+
+            def cli(action, folder=workspace, **extra):
+                result = subprocess.run([sys.executable, "-m", "pipeline.draft_export"],
+                                        input=json.dumps({**request, **extra, "action": action,
+                                                          "workspace": str(folder)}),
+                                        capture_output=True, encoding="utf-8", check=True, timeout=30)
+                response = json.loads(result.stdout)
+                self.assertNotIn("error", response, response)
+                return response
+
+            before = config.read_bytes()
+            cli("layout")
+            self.assertEqual(config.read_bytes(), before)
+            saved = cli("save-project-layout")["layout"]
+            result = json.loads(config.read_bytes())
+            self.assertEqual(result["audio_sources"], project["audio_sources"])
+            self.assertEqual(result["cover_mode"], project["cover_mode"])
+            self.assertEqual(result["subtitle_style"], project["subtitle_style"])
+            self.assertEqual(result["person_styles"]["player:other"], {"size": 13})
+            self.assertEqual(result["person_styles"][self.person]["outline_width"], 2)
+            self.assertEqual(result["people"]["player:other"], {"gif_slot": "left"})
+            self.assertNotIn("player:absent", result["people"])
+            self.assertEqual(result["people"][self.person]["expression_directory"], "unchanged")
+            self.assertNotIn("enabled", result["people"][self.person])
+            self.assertNotIn("companion", result["people"][self.person])
+            self.assertEqual(other_config.read_text(encoding="utf-8"), '{"classic_layout": true}')
+
+            reopened = cli("info")
+            self.assertTrue(reopened["project_layout_mode"])
+            self.assertFalse(reopened["settings"]["classic_layout"])
+            for key in saved:
+                self.assertEqual(reopened["settings"][key], saved[key])
+            editor = cli("layout", settings=reopened["settings"], visual_layout={})
+            person = editor["people"][0]
+            self.assertEqual(person["custom"]["avatar"], moved)
+            self.assertEqual(person["custom"]["subtitle"], moved)
+            self.assertEqual(person["custom"]["style"]["size"], 21)
+            self.assertTrue(person["flip_horizontal"])
+            self.assertTrue(person["enabled"])
+            # A different preview in this project inherits the saved layout.
+            second_track = {"id": "second", **self.track}
+            layout = layout_settings(second_track, reopened["settings"])
+            speaker = layout["speaker_layouts"][self.person]
+            self.assertEqual(speaker["gif_slot"], "right")
+            self.assertEqual(layout["layout_positions"][speaker["gif_layout"]], moved)
+            self.assertEqual(layout["layout_positions"]["text_" + speaker["text_slot"]], moved)
+
+            classic = cli("save-project-layout", settings=reopened["settings"],
+                          visual_layout={"classic_layout": True})["layout"]
+            self.assertTrue(classic["classic_layout"])
+            self.assertEqual(classic["layout_positions"], saved["layout_positions"])
+            editor = cli("layout", settings=cli("info")["settings"], visual_layout={})
+            self.assertEqual(editor["people"][0]["classic"]["avatar"], moved)
+            self.assertNotEqual(editor["people"][0]["classic"]["subtitle"], moved)

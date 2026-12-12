@@ -46,6 +46,7 @@ public partial class DraftLayoutWindow : Window
     private Drag? drag;
     private Rect frame;
     public JsonObject Edits { get; }
+    public bool SaveToProject { get; private set; }
 
     private Person? Current => People.SelectedItem as Person;
     private Layer? Selected => Current is { } person && Elements.SelectedItem is Choice option ? new(person, option.Id) : null;
@@ -705,5 +706,11 @@ public partial class DraftLayoutWindow : Window
         if (Current is { Id.Length: > 0 } && AvatarOptions.Visibility == Visibility.Visible)
             CommitDirectory(sender, e);
         DialogResult = true;
+    }
+
+    private void SaveProject(object sender, RoutedEventArgs e)
+    {
+        SaveToProject = true;
+        Apply(sender, e);
     }
 }

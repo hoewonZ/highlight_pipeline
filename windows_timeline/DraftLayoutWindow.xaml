@@ -20,7 +20,9 @@
         <DockPanel DockPanel.Dock="Bottom" Background="White">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,9">
                 <Button Content="取消" IsCancel="True" Margin="0,0,8,0"/>
-                <Button Content="保存布局" Click="Apply" Background="#1C5BB5" Foreground="White"/>
+                <Button Content="仅本次导出" Click="Apply" Margin="0,0,8,0"/>
+                <Button Content="保存为项目布局" Click="SaveProject" Background="#1C5BB5" Foreground="White"
+                        ToolTip="保存布局模式、头像位置与翻转、字幕位置和样式；人物勾选与素材目录仍仅用于本次导出。"/>
             </StackPanel>
             <TextBlock x:Name="Hint" VerticalAlignment="Center" Foreground="#435775" Margin="15,0"
                        TextTrimming="CharacterEllipsis"/>
