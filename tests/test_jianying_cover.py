@@ -5,15 +5,36 @@ import shutil
 import subprocess
 from pathlib import Path
 import tempfile
+import time
 import tkinter as tk
 import unittest
 from unittest.mock import patch
 
-from PIL import Image
+from PIL import Image, ImageFont
 
 from pipeline.jianying_cover import (prepare_cover, apply_cover_metadata, parse_cover_time,
                                     extract_cover_frame, prepare_default_cover)
 from pipeline.jianying_gui import DraftGenerator
+
+
+def wait_for_draft_save(app):
+    stop = time.monotonic() + 10
+    while app.saving and time.monotonic() < stop:
+        app.root.update()
+        time.sleep(.015)
+    if app.saving:
+        raise AssertionError('draft save did not complete')
+
+
+def fixture_cover_font():
+    from pipeline.build_jianying import DEFAULT_FONT_PATH
+
+    for candidate in (Path(DEFAULT_FONT_PATH), Path('C:/Windows/Fonts/msyh.ttc')):
+        if candidate.is_file():
+            return str(candidate.resolve())
+    # Bind tests to a font available to Pillow on this test host, rather than
+    # requiring one person's local Jianying install or Windows font path.
+    return ImageFont.truetype('DejaVuSans.ttf', 16).path
 
 
 class CoverImageTests(unittest.TestCase):
@@ -135,6 +156,7 @@ class CoverEditorTests(unittest.TestCase):
             app = DraftGenerator(root, workspace=directory)
             try:
                 app.draft.set(directory)
+                app.install.set(directory)
                 app.name.set('default-cover')
                 folder = app.project_path()
                 folder.mkdir()
@@ -152,16 +174,19 @@ class CoverEditorTests(unittest.TestCase):
                 self.assertFalse(app.cover_image.get())
                 with ExitStack() as stack:
                     stack.enter_context(patch('pipeline.jianying_gui.ensure_jianying_closed'))
+                    stack.enter_context(patch('pipeline.draft_export.ensure_jianying_closed'))
+                    stack.enter_context(patch('pipeline.jianying_gui.messagebox.askyesno', return_value=True))
                     codec = stack.enter_context(patch('pyJianYingDraft.JianyingDraftCryptoCodec'))
                     codec.return_value.encode.side_effect = lambda text: text.encode('utf-8')
                     registration = stack.enter_context(patch('pyJianYingDraft.draft_registration.DraftFolderRegistration'))
                     registration.return_value.current_timestamp_us.return_value = 1
                     registration.return_value.build_root_meta_entry.return_value = {}
                     registration.return_value.read_root_meta_payload.return_value = {'all_draft_store': []}
-                    stack.enter_context(patch('pipeline.jianying_gui.sync_media_metadata'))
+                    stack.enter_context(patch('pipeline.draft_export.builder.sync_media_metadata'))
                     stack.enter_context(patch('pipeline.jianying_gui.messagebox.showinfo'))
                     error = stack.enter_context(patch('pipeline.jianying_gui.messagebox.showerror'))
                     app.save()
+                    wait_for_draft_save(app)
                     error.assert_not_called()
                 saved = json.loads((folder / 'draft_content.json').read_text(encoding='utf-8'))
                 self.assertEqual(saved['tracks'], old['tracks'])
@@ -172,7 +197,8 @@ class CoverEditorTests(unittest.TestCase):
                 self.assertEqual(asset.read_bytes(), (folder / 'draft_cover.jpg').read_bytes())
                 self.assertEqual(json.loads((folder / 'draft_meta_info.json').read_text())['draft_cover'], 'draft_cover.jpg')
             finally:
-                app.close()
+                with patch('pipeline.cover_editor.messagebox.askyesnocancel', return_value=False):
+                    app.close()
 
     def test_failed_save_removes_uncommitted_native_cover_asset(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -181,6 +207,7 @@ class CoverEditorTests(unittest.TestCase):
             app = DraftGenerator(root, workspace=directory)
             try:
                 app.draft.set(directory)
+                app.install.set(directory)
                 app.name.set('test')
                 folder = app.project_path()
                 folder.mkdir()
@@ -195,15 +222,19 @@ class CoverEditorTests(unittest.TestCase):
                 app.pending, app.pending_report = old.copy(), {}
                 with ExitStack() as stack:
                     stack.enter_context(patch('pipeline.jianying_gui.ensure_jianying_closed'))
+                    stack.enter_context(patch('pipeline.draft_export.ensure_jianying_closed'))
+                    stack.enter_context(patch('pipeline.jianying_gui.messagebox.askyesno', return_value=True))
                     codec = stack.enter_context(patch('pyJianYingDraft.JianyingDraftCryptoCodec'))
                     codec.return_value.encode.side_effect = RuntimeError('encoding failed')
                     error = stack.enter_context(patch('pipeline.jianying_gui.messagebox.showerror'))
                     app.save()
+                    wait_for_draft_save(app)
                     error.assert_called_once()
                 self.assertEqual(list((folder / 'Resources' / 'cover').glob('*.jpg')), [])
                 self.assertEqual(json.loads((folder / 'draft_content.json').read_text())['id'], 'original')
             finally:
-                app.close()
+                with patch('pipeline.cover_editor.messagebox.askyesnocancel', return_value=False):
+                    app.close()
 
     def test_save_writes_cover_and_metadata_and_backs_up_old_image(self, configure_cover=None):
         with tempfile.TemporaryDirectory() as directory:
@@ -212,6 +243,7 @@ class CoverEditorTests(unittest.TestCase):
             app = DraftGenerator(root, workspace=directory)
             try:
                 app.draft.set(directory)
+                app.install.set(directory)
                 app.name.set('test')
                 folder = app.project_path()
                 folder.mkdir()
@@ -229,16 +261,19 @@ class CoverEditorTests(unittest.TestCase):
                 app.pending, app.pending_report = old.copy(), {}
                 with ExitStack() as stack:
                     stack.enter_context(patch('pipeline.jianying_gui.ensure_jianying_closed'))
+                    stack.enter_context(patch('pipeline.draft_export.ensure_jianying_closed'))
+                    stack.enter_context(patch('pipeline.jianying_gui.messagebox.askyesno', return_value=True))
                     codec = stack.enter_context(patch('pyJianYingDraft.JianyingDraftCryptoCodec'))
                     codec.return_value.encode.side_effect = lambda text: text.encode('utf-8')
                     registration = stack.enter_context(patch('pyJianYingDraft.draft_registration.DraftFolderRegistration'))
                     registration.return_value.current_timestamp_us.return_value = 1
                     registration.return_value.build_root_meta_entry.return_value = {}
                     registration.return_value.read_root_meta_payload.return_value = {'all_draft_store': []}
-                    stack.enter_context(patch('pipeline.jianying_gui.sync_media_metadata'))
+                    stack.enter_context(patch('pipeline.draft_export.builder.sync_media_metadata'))
                     stack.enter_context(patch('pipeline.jianying_gui.messagebox.showinfo'))
                     error = stack.enter_context(patch('pipeline.jianying_gui.messagebox.showerror'))
                     app.save()
+                    wait_for_draft_save(app)
                     error.assert_not_called()
                 saved = json.loads((folder / 'draft_content.json').read_text(encoding='utf-8'))
                 self.assertEqual(saved['id'], 'original')
@@ -254,16 +289,17 @@ class CoverEditorTests(unittest.TestCase):
                 self.assertEqual(json.loads((folder / 'draft_meta_info.json').read_text())['draft_cover'], 'draft_cover.jpg')
                 with Image.open(folder / 'draft_cover.jpg') as cover:
                     self.assertEqual(cover.size, (320, 180))
-                self.assertEqual(next((folder / '.backup').glob('*.jpg')).read_bytes(), b'old cover')
+                self.assertEqual(next(Path(directory).glob('.draft-backup-*/test/draft_cover.jpg')).read_bytes(), b'old cover')
             finally:
-                app.close()
+                with patch('pipeline.cover_editor.messagebox.askyesnocancel', return_value=False):
+                    app.close()
 
     def test_custom_frame_uses_editable_png_and_text_in_saved_draft(self):
         from pipeline.cover_assets import cover_jpeg
 
         def configure(app, image, canvas):
             app.video.set(str(image))
-            app.cover_default_font = 'C:/Windows/Fonts/msyh.ttc'
+            app.cover_default_font = fixture_cover_font()
             app._finish_cover_capture(image.resolve(), 83.5, image.read_bytes(), None, app._cover_request_id)
             captured = Path(app.cover_image.get())
             app._edit_custom_cover()
@@ -293,7 +329,7 @@ class CoverEditorTests(unittest.TestCase):
             reopened = DraftGenerator(app.root, workspace=app.workspace)
             self.assertEqual(reopened._selected_cover(), saved['custom_cover'])
             self.assertIn('1 个 PNG 图层', reopened.cover_caption.get())
-            return cover_jpeg(saved['custom_cover'], app.workspace, canvas_config=canvas)
+            return cover_jpeg(saved['custom_cover'], app.workspace, app.cover_default_font, canvas_config=canvas)
 
         self.test_save_writes_cover_and_metadata_and_backs_up_old_image(configure)
 
@@ -324,7 +360,8 @@ class CoverEditorTests(unittest.TestCase):
                 self.assertEqual(app.local_settings['cover_image'], '')
                 self.assertFalse((Path(directory) / 'draft_cover.jpg').exists())
             finally:
-                app.close()
+                with patch('pipeline.cover_editor.messagebox.askyesnocancel', return_value=False):
+                    app.close()
 
 
 if __name__ == '__main__':

@@ -457,7 +457,7 @@ def existing_draft(target, overwrite):
     return current.st_dev, current.st_ino, current.st_mtime_ns
 
 
-def replace_draft(stage, target, registration, payload, *, replacing):
+def replace_draft(stage, target, registration, payload, *, replacing, retain_previous=False):
     backup = Path(tempfile.mkdtemp(prefix=".draft-backup-", dir=target.parent)) if replacing else None
     old = backup / target.name if backup else None
     published = False
@@ -480,11 +480,12 @@ def replace_draft(stage, target, registration, payload, *, replacing):
         if backup is not None:
             backup.rmdir()
         raise
-    if backup is not None:
+    if backup is not None and not retain_previous:
         shutil.rmtree(backup, ignore_errors=True)
+    return old if retain_previous else None
 
 
-def publish_draft(target, install, draft, image, *, expected_existing=None):
+def publish_draft(target, install, draft, image, *, expected_existing=None, retain_previous=False):
     from pyJianYingDraft import DraftCryptoConfig, JianyingDraftCryptoCodec
     from pyJianYingDraft.draft_codec import load_json_object_with_codec
     from pyJianYingDraft.draft_folder import assets
@@ -502,8 +503,9 @@ def publish_draft(target, install, draft, image, *, expected_existing=None):
         stage = Path(temporary) / "draft"
         stage.mkdir()
         meta = read_json(assets.get_asset_path("DRAFT_META_TEMPLATE"))
-        apply_cover_metadata(draft, meta, stage, image, published_folder=target)
-        (stage / "draft_cover.jpg").write_bytes(image)
+        if image is not None:
+            apply_cover_metadata(draft, meta, stage, image, published_folder=target)
+            (stage / "draft_cover.jpg").write_bytes(image)
         main = stage / "draft_content.json"
         main.write_bytes(codec.encode(json.dumps(draft, ensure_ascii=False)))
         verified, _ = load_json_object_with_codec(main, content_codec=codec)
@@ -516,18 +518,19 @@ def publish_draft(target, install, draft, image, *, expected_existing=None):
             now = registration.current_timestamp_us()
             meta.update(draft_id=draft["id"], draft_name=target.name, draft_fold_path=target.as_posix(),
                         draft_root_path=str(root), tm_duration=draft["duration"],
-                        tm_draft_create=now, tm_draft_modified=now, draft_new_version=draft["new_version"])
+                        tm_draft_create=now, tm_draft_modified=now, draft_new_version=draft.get("new_version", ""))
             builder.sync_media_metadata(draft, meta)
             write_json(stage / "draft_meta_info.json", meta)
             payload = registration.read_root_meta_payload()
             payload["all_draft_store"] = [entry for entry in payload["all_draft_store"] if not same_draft_folder(entry, target)]
             entry = registration.build_root_meta_entry(
                 existing_entry=None, draft_json_file=str(target / main.name), draft_name=target.name,
-                draft_path=str(target), draft_id=draft["id"], draft_new_version=draft["new_version"],
+                draft_path=str(target), draft_id=draft["id"], draft_new_version=draft.get("new_version", ""),
                 tm_draft_create=now, tm_draft_modified=now, tm_duration=draft["duration"],
                 timeline_materials_size=meta.get("draft_timeline_materials_size_", 0))
             registration.upsert_root_meta_entry(payload["all_draft_store"], entry, str(target), draft["id"])
-            replace_draft(stage, target, registration, payload, replacing=expected_existing is not None)
+            return replace_draft(stage, target, registration, payload, replacing=expected_existing is not None,
+                                 retain_previous=retain_previous)
 
 
 def export_draft(workspace, video, preview, track, request, progress=None):

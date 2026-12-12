@@ -72,7 +72,8 @@ class CoverAssetsTests(unittest.TestCase):
                 self.assertIn('当前剪辑的首帧', app.cover_caption.get())
                 app.preview_track_var.set('1. 精简版')
                 app._preview_track_changed()
-            self.assertEqual(app.cover_mode.get(), 'auto')
+            self.assertEqual(app.cover_mode.get(), 'original')
+            app._use_preview_cover()
             self.assertEqual(app._selected_cover(), self.cover)
         finally:
             app.close()
@@ -200,8 +201,8 @@ class CoverAssetsTests(unittest.TestCase):
         self.assertEqual((self.base / 'cover_assets.json').read_bytes(), old_manifest)
 
     def test_real_editor_drag_scale_save_reload_and_default_font_callback(self):
-        from pipeline.build_jianying import DEFAULT_FONT_PATH
-        font = DEFAULT_FONT_PATH if Path(DEFAULT_FONT_PATH).is_file() else 'C:/Windows/Fonts/msyh.ttc'
+        from tests.test_jianying_cover import fixture_cover_font
+        font = fixture_cover_font()
         root = tk.Tk()
         root.withdraw()
         saved, defaults = [], []

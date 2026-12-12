@@ -73,6 +73,7 @@ class GenerationErrorGuidanceTests(unittest.TestCase):
         app = object.__new__(DraftGenerator)
         app.status = SimpleNamespace(set=Mock())
         app.generate_button = SimpleNamespace(configure=Mock())
+        app.save_button = SimpleNamespace(configure=Mock())
         app.log = SimpleNamespace(delete=Mock(), insert=Mock())
         app.pending = app.pending_report = {'old': True}
         app.generating = True

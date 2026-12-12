@@ -10,13 +10,15 @@ import time
 import subprocess
 import shutil
 import threading
-from pathlib import Path
+from copy import deepcopy
+from queue import Empty, Queue
+from pathlib import Path, PureWindowsPath
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, scrolledtext, ttk
 
 from pipeline.build_jianying import (
     DEFAULT_FONT_PATH, DEFAULT_LAYOUT_POSITIONS, DEFAULT_SUBTITLE_STYLE, SUBTITLE_LINE_WIDTH,
-    apply_local_version, detect_local_draft_version, sync_media_metadata,
+    apply_local_version, detect_local_draft_version,
     list_effect_details, list_fonts, merge_subtitle_style,
     CLASSIC_SUBTITLE_STYLE, classic_layout_positions, classic_speaker_layouts, resolve_edge_placement,
 )
@@ -533,7 +535,7 @@ class ColorDropDown(_DropDown):
 class DraftGenerator:
     def __init__(self, root, workspace=None, video=None):
         self.root = root
-        root.title('剪映草稿生成器')
+        root.title('导出剪映草稿')
         width = min(1180, root.winfo_screenwidth() - 48)
         height = min(940, root.winfo_screenheight() - 100)
         root.geometry(f'{width}x{height}')
@@ -549,7 +551,21 @@ class DraftGenerator:
             settings = json.loads(SETTINGS.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             settings = {}
-        self.draft = tk.StringVar(value=local_settings.get('draft_root', settings.get('draft_root', str(USER_DRAFTS.resolve()))))
+        from pipeline.draft_export import default_settings
+        defaults = default_settings(settings)
+        self.draft = tk.StringVar(value=local_settings.get('draft_root', defaults['draft_root']))
+        self.install = tk.StringVar(value=local_settings.get('install', defaults['install']))
+        self.fps = tk.StringVar(value=str(local_settings.get('fps', defaults['fps'])))
+        self.player_profile_id = tk.StringVar(value=str(local_settings.get('player_profile_id', '')))
+        self.player_profile_label = tk.StringVar()
+        self.profile_options = {}
+        self.saving = False
+        self.saved_output = None
+        self.pending_snapshot = None
+        self.target_path_text = tk.StringVar()
+        self._applying_defaults = False
+        saved_covers = local_settings.get('track_cover_options')
+        self.track_cover_options = saved_covers if isinstance(saved_covers, dict) else {}
         candidate = self.workspace / 'preview_tracks.json'
         self.preview = tk.StringVar(value=str(candidate) if candidate.is_file() else '')
         self.preview_track_id = str(local_settings.get('preview_track_id', ''))
@@ -602,6 +618,7 @@ class DraftGenerator:
         self.people = []
         self.person_dirs = {}
         self.inherited_person_dirs = {}
+        self.inherited_companion_dirs = {}
         self.companion_dirs = {}
         self.person_selected = {}
         self.person_positions = {}
@@ -616,7 +633,8 @@ class DraftGenerator:
         self.drag_item = None
         self.preview_person = tk.StringVar()
         self.person_labels = {}
-        self.target_version = tk.StringVar(value=local_settings.get('target_version', '6.0.1'))
+        version = str(local_settings.get('target_version', defaults['target_version']))
+        self.target_version = tk.StringVar(value='auto' if version == '6.0.1' else version)
         self.style_scope = tk.StringVar(value='通用字幕')
         self.person_styles = local_settings.get('person_styles', {})
         self._gif_cache = {}
@@ -625,7 +643,7 @@ class DraftGenerator:
         self._layout_photos = []
         self._layout_bounds = {}
         self.custom_text_index = 0
-        self.font_options = list_fonts()
+        self.font_options = list_fonts(Path(self.install.get()).expanduser())
         self.effect_options = list_effect_details()
         self.subtitle_style = json.loads(json.dumps(DEFAULT_SUBTITLE_STYLE))
         self.subtitle_style.update(local_settings.get('subtitle_style', {}))
@@ -633,6 +651,11 @@ class DraftGenerator:
         self.template = self.preview_data = self.pending = None
         self.pending_report = None
         self._ui()
+        self._reload_profile_options()
+        self._update_target_path()
+        for field in (self.name, self.draft):
+            field.trace_add('write', self._update_target_path)
+        self.cover_default_font = defaults['cover_default_font']
         self._refresh_cover_preview()
         self.layout_positions.update(local_settings.get('layout_positions', {}))
         self._refresh_layout_choices()
@@ -1517,20 +1540,20 @@ class DraftGenerator:
         ttk.Button(outer, text='保存配置', command=self.save_config).grid(row=0, column=3, padx=5)
         self._path_row(outer, 1, '预览轨道 JSON', self.preview, None, self._pick_preview)
         ttk.Button(outer, text='解析说话人', command=self.parse_preview).grid(row=1, column=3, padx=5)
-        ttk.Label(outer, text='草稿使用预览').grid(row=1, column=4, sticky='e', padx=(8, 2))
+        ttk.Label(outer, text='预览轨').grid(row=1, column=4, sticky='e', padx=(8, 2))
         self.preview_track_box = ttk.Combobox(outer, textvariable=self.preview_track_var,
                                               state='readonly', width=18)
         self.preview_track_box.grid(row=1, column=5, sticky='ew', padx=4)
         self.preview_track_box.bind('<<ComboboxSelected>>', self._preview_track_changed)
         version_box = ttk.Combobox(outer, state='readonly', width=10, textvariable=self.target_version,
-                                   values=('6.0.1', '9.0.1'))
+                                   values=('auto', '9.0.1'))
         version_box.grid(row=2, column=2, padx=6)
         ttk.Label(outer, text='目标剪映版本').grid(row=2, column=3, padx=4)
         version_box.bind('<<ComboboxSelected>>', lambda _e: self.save_workspace_config())
         ttk.Label(outer, text='主视频素材').grid(row=2, column=0, sticky='w', padx=6, pady=5)
         self.video_box = ttk.Combobox(outer, textvariable=self.video, state='readonly')
         self.video_box.grid(row=2, column=1, sticky='ew', padx=6)
-        ttk.Label(outer, text='项目名称').grid(row=3, column=0, sticky='w', padx=6, pady=5)
+        ttk.Label(outer, text='草稿名称').grid(row=3, column=0, sticky='w', padx=6, pady=5)
         ttk.Entry(outer, textvariable=self.name).grid(row=3, column=1, sticky='ew', padx=6)
         ttk.Button(outer, text='新建', command=self.create_project).grid(row=3, column=2, padx=5)
         ttk.Button(outer, text='解析', command=self.validate).grid(row=3, column=3, padx=5)
@@ -1547,7 +1570,7 @@ class DraftGenerator:
         ttk.Label(outer, text='经典布局使用预设位置。勾选某人的「自定义头像位置」可单独拖动头像。').grid(
             row=4, column=0, columnspan=4, sticky='w', padx=6, pady=4)
         layout = ttk.Frame(outer)
-        layout.grid(row=5, column=0, columnspan=4, sticky='ew', padx=5, pady=4)
+        layout.grid(row=6, column=0, columnspan=4, sticky='ew', padx=5, pady=4)
         self.layout_canvas = tk.Canvas(layout, width=360, height=292, bg='#171b22', highlightthickness=1,
                                        highlightbackground='#687080')
         self.layout_canvas.pack(side='left', fill='x', expand=True, padx=(0, 12))
@@ -1587,12 +1610,12 @@ class DraftGenerator:
                   foreground='#64748b').pack(anchor='w', pady=8)
         self.layout_canvas.bind('<Configure>', lambda _e: self._draw_layout_canvas())
         cover = ttk.LabelFrame(outer, text='草稿封面', padding=6)
-        cover.grid(row=5, column=4, columnspan=2, rowspan=4, sticky='new', padx=6, pady=4)
+        cover.grid(row=6, column=4, columnspan=2, rowspan=4, sticky='new', padx=6, pady=4)
         self.cover_preview = ttk.Label(cover, text='沿用草稿原封面', anchor='center')
         self.cover_preview.pack(fill='x', pady=4)
         self.cover_caption = tk.StringVar(value='沿用草稿原封面')
         ttk.Label(cover, textvariable=self.cover_caption, wraplength=210).pack(fill='x', pady=4)
-        ttk.Button(cover, text='编辑预览封面 / 候选…', command=self._edit_preview_cover).pack(fill='x', pady=3)
+        ttk.Button(cover, text='编辑封面候选…', command=self._edit_preview_cover).pack(fill='x', pady=3)
         ttk.Button(cover, text='使用此预览的分层封面', command=self._use_preview_cover).pack(fill='x', pady=3)
         ttk.Label(cover, text='原视频时间（秒 / 时:分:秒）').pack(anchor='w', pady=(6, 2))
         ttk.Entry(cover, textvariable=self.cover_time, width=20).pack(fill='x', pady=3)
@@ -1603,9 +1626,9 @@ class DraftGenerator:
         ttk.Label(cover, text='自动使用当前预览轨所选的封面，也可导入其他图片。',
                   wraplength=210).pack(fill='x', pady=3)
         ttk.Button(cover, text='沿用原封面', command=self._keep_cover).pack(fill='x', pady=3)
-        ttk.Label(cover, text='生成预览后点击“保存草稿”生效', wraplength=210).pack(fill='x', pady=4)
-        style = ttk.LabelFrame(outer, text='玩家字幕样式', padding=6)
-        style.grid(row=6, column=0, columnspan=4, sticky='ew', padx=5, pady=(8, 4))
+        ttk.Label(cover, text='生成预览核对后，点击“导出草稿”生效', wraplength=210).pack(fill='x', pady=4)
+        style = ttk.LabelFrame(outer, text='字幕和人物布局', padding=6)
+        style.grid(row=7, column=0, columnspan=4, sticky='ew', padx=5, pady=(8, 4))
         scope_row = ttk.Frame(style)
         scope_row.pack(fill='x', pady=(0, 4))
         ttk.Label(scope_row, text='编辑对象').pack(side='left')
@@ -1653,15 +1676,15 @@ class DraftGenerator:
         self.classic_manual_controls = (self.font_btn, self.style_effect_btn, self.color_btn,
                                         default_effect_button)
         player_options = ttk.Frame(outer)
-        player_options.grid(row=7, column=0, columnspan=4, sticky='ew', padx=6, pady=5)
+        player_options.grid(row=8, column=0, columnspan=4, sticky='ew', padx=6, pady=5)
         ttk.Label(player_options, text='玩家分配').pack(side='left')
         ttk.Button(player_options, text='配置全局玩家与表情…',
                    command=self._edit_global_players).pack(side='left', padx=8)
         self.people_frame = ttk.Frame(outer)
-        self.people_frame.grid(row=8, column=0, columnspan=4, sticky='ew')
+        self.people_frame.grid(row=9, column=0, columnspan=4, sticky='ew')
         self.people_frame.columnconfigure(3, weight=1)
         opts = ttk.Frame(outer)
-        opts.grid(row=9, column=0, columnspan=4, sticky='ew', pady=6)
+        opts.grid(row=10, column=0, columnspan=4, sticky='ew', pady=6)
         classic_options = ttk.Frame(opts)
         classic_options.pack(side='top', anchor='w', pady=4)
         self.classic_layout_check = ttk.Checkbutton(classic_options, text='经典布局',
@@ -1708,6 +1731,10 @@ class DraftGenerator:
         self.follow_phase3_audio_check = ttk.Checkbutton(mode, text='跟随阶段 3',
             variable=self.follow_phase3_audio, command=self._phase3_audio_changed)
         self.follow_phase3_audio_check.pack(side='left')
+        self.mixed_source_box = ttk.Combobox(mode, width=24, state='disabled')
+        self.mixed_source_box.pack(side='right', padx=(4, 0))
+        self.mixed_source_box.bind('<<ComboboxSelected>>', self._manual_mix_selected)
+        ttk.Label(mode, text='手选混合轨').pack(side='right')
         ttk.Label(mode, textvariable=self.audio_source_status).pack(side='left', padx=6)
         roles = ttk.Frame(sources)
         roles.pack(fill='x')
@@ -1724,6 +1751,24 @@ class DraftGenerator:
         ttk.Checkbutton(opts, text='只保留场景区间（剔除其他部分）',
                         variable=self.cut, command=self.save_workspace_config).pack(side='left', padx=5)
         ttk.Label(opts, text='未勾选：保留完整视频，按场景起止位置切分。').pack(side='left', padx=5)
+        export_options = ttk.LabelFrame(outer, text='音轨和导出设置', padding=(6, 3))
+        export_options.grid(row=5, column=0, columnspan=6, sticky='ew', padx=5, pady=5)
+        ttk.Label(export_options, text='剪映安装目录').grid(row=0, column=0, sticky='w')
+        export_options.columnconfigure(1, weight=1)
+        install_field = ttk.Entry(export_options, textvariable=self.install)
+        install_field.grid(row=0, column=1, sticky='ew', padx=5)
+        install_field.bind('<FocusOut>', lambda _e: self.save_workspace_config())
+        ttk.Button(export_options, text='浏览…', command=self._pick_install).grid(row=0, column=2, padx=3)
+        ttk.Label(export_options, text='草稿帧率').grid(row=1, column=0, sticky='w')
+        fps_box = ttk.Combobox(export_options, textvariable=self.fps, state='readonly', width=10,
+                               values=('24', '25', '30', '50', '60'))
+        fps_box.grid(row=1, column=1, sticky='w', padx=5, pady=3)
+        fps_box.bind('<<ComboboxSelected>>', lambda _e: self.save_workspace_config())
+        ttk.Button(export_options, text='应用全局导出默认值', command=self._apply_export_defaults).grid(row=1, column=2, padx=3)
+        ttk.Label(export_options, text='玩家配置').grid(row=2, column=0, sticky='w')
+        self.player_profile_box = ttk.Combobox(export_options, textvariable=self.player_profile_label, state='readonly')
+        self.player_profile_box.grid(row=2, column=1, sticky='ew', padx=5, pady=3)
+        self.player_profile_box.bind('<<ComboboxSelected>>', self._export_profile_changed)
         self._bind_draft_settings_wheel(outer)
         output = ttk.Frame(split, padding=(6, 4))
         split.add(output, weight=0)
@@ -1731,9 +1776,14 @@ class DraftGenerator:
         actions.pack(fill='x')
         self.generate_button = ttk.Button(actions, text='生成预览', command=self.generate)
         self.generate_button.pack(side='left', padx=5)
-        ttk.Button(actions, text='保存草稿', command=self.save).pack(side='left', padx=5)
+        self.save_button = ttk.Button(actions, text='导出草稿', command=self.save)
+        self.save_button.pack(side='left', padx=5)
+        self.open_output_button = ttk.Button(actions, text='打开草稿文件夹', command=self._open_saved_output,
+                                              state='disabled')
+        self.open_output_button.pack(side='left', padx=5)
         self.audio_progress = ttk.Progressbar(actions, mode='determinate', maximum=100, length=180)
         self.audio_progress.pack(side='left', padx=8)
+        ttk.Label(output, textvariable=self.target_path_text, wraplength=720).pack(fill='x', padx=6, pady=(4, 0))
         status = ttk.Label(output, textvariable=self.status, wraplength=720)
         status.pack(fill='x', padx=6, pady=4)
         self.log = scrolledtext.ScrolledText(output, height=8, wrap='word')
@@ -1747,12 +1797,13 @@ class DraftGenerator:
 
     def _set_audio_controls(self):
         use_default = self.use_default_audio.get()
-        state = 'disabled' if use_default or self._using_phase3_mix() else 'normal'
+        state = 'disabled' if use_default or self._using_mixed_audio() else 'normal'
         self.game_volume_box.configure(state=state)
         self.mic_volume_box.configure(state=state)
         self.cut_dialogue_audio_check.configure(state=state)
         self.follow_phase3_audio_check.configure(
             state='normal' if self.audio_stream_options and not use_default else 'disabled')
+        self.mixed_source_box.configure(state='readonly' if self.audio_stream_options and not use_default else 'disabled')
         inherited = self.follow_phase3_audio.get() and self.phase3_audio_streams
         source_state = 'readonly' if state == 'normal' and len(self.audio_stream_options) >= 2 and not inherited else 'disabled'
         for box in self.audio_source_boxes:
@@ -1802,6 +1853,27 @@ class DraftGenerator:
     def _using_phase3_mix(self):
         return self.follow_phase3_audio.get() and len(self.phase3_audio_streams) == 1
 
+    def _using_mixed_audio(self):
+        if self.use_default_audio.get() or len(self.audio_streams) != 1:
+            return False
+        video = self._audio_source_key()
+        return self._using_phase3_mix() or (
+            video in self.manual_audio_sources and self.audio_sources.get(video) == self.audio_streams
+        )
+
+    def _manual_mix_selected(self, _event=None):
+        video = self._audio_source_key()
+        label = self.mixed_source_box.get()
+        choice = next((index for index, name in self.audio_stream_options.items() if name == label), None)
+        if choice is None:
+            if len(self.audio_sources.get(video, [])) == 1:
+                self.audio_sources.pop(video, None)
+        else:
+            self.audio_sources[video] = [choice]
+        self.manual_audio_sources.add(video)
+        self._refresh_audio_source_preferences()
+        self.save_workspace_config()
+
     def _refresh_audio_source_preferences(self):
         from pipeline.audio_cache import read_phase3_audio_labels
 
@@ -1826,6 +1898,10 @@ class DraftGenerator:
             streams = self.phase3_audio_streams
             message = (f'阶段 3 混合音轨 · 流 {streams[0]}' if len(streams) == 1 else
                        f'阶段 3 · 游戏流 {streams[0]} / 麦克风流 {streams[1]}')
+        elif (isinstance(saved, list) and len(saved) == 1 and video in self.manual_audio_sources
+              and type(saved[0]) is int and saved[0] in options):
+            streams = saved
+            message = f'手选混合音轨 · 流 {streams[0]}'
         elif (isinstance(saved, list) and len(saved) == 2 and saved[0] != saved[1]
               and all(type(index) is int and index in options for index in saved)):
             streams = saved
@@ -1837,6 +1913,9 @@ class DraftGenerator:
         for box in self.audio_source_boxes:
             box.configure(values=tuple(options.values()))
         self._show_audio_sources(streams)
+        mixed = len(streams) == 1 and video in self.manual_audio_sources and saved == streams
+        self.mixed_source_box.configure(values=('不手选混合轨', *options.values()))
+        self.mixed_source_box.set(options[streams[0]] if mixed else '不手选混合轨')
         self._set_audio_controls()
 
     def _phase3_audio_changed(self):
@@ -1850,7 +1929,7 @@ class DraftGenerator:
 
     def _show_audio_sources(self, streams):
         self.audio_streams = list(streams)
-        shown = () if self._using_phase3_mix() else streams
+        shown = () if self._using_mixed_audio() else streams
         for position, box in enumerate(self.audio_source_boxes):
             box.set(self.audio_stream_options[shown[position]] if position < len(shown) else '')
 
@@ -1916,6 +1995,110 @@ class DraftGenerator:
         p = filedialog.askdirectory(title='选择剪映草稿文件夹')
         if p: self.draft.set(p)
 
+    def _pick_install(self):
+        folder = filedialog.askdirectory(title='选择剪映安装目录')
+        if folder:
+            self.install.set(folder)
+            self.font_options = list_fonts(Path(folder))
+            self.save_workspace_config()
+
+    def _export_fps(self):
+        value = self.fps.get()
+        if value not in ('24', '25', '30', '50', '60'):
+            raise ValueError('请选择 24、25、30、50 或 60 fps 的草稿帧率。')
+        return int(value)
+
+    def _update_target_path(self, *_args):
+        try:
+            target = self.project_path()
+        except (OSError, ValueError):
+            self.target_path_text.set('')
+            return
+        collision = '（已存在，保存前须确认覆盖）' if os.path.lexists(target) else ''
+        self.target_path_text.set(f'保存到：{target}{collision}')
+
+    def _apply_export_defaults(self):
+        from pipeline.draft_export import default_settings
+        try:
+            values = default_settings()
+            self._applying_defaults = True
+            try:
+                for field, key in ((self.fps, 'fps'), (self.target_version, 'target_version'),
+                                   (self.game_volume, 'game_volume'), (self.mic_volume, 'mic_volume'),
+                                   (self.cut_dialogue_audio, 'cut_dialogue_audio'), (self.audio_pre_ms, 'audio_pre_ms'),
+                                   (self.audio_post_ms, 'audio_post_ms'), (self.hide_low_volume, 'hide_low_volume'),
+                                   (self.low_volume_threshold, 'low_volume_threshold'), (self.cut, 'cut_outside'),
+                                   (self.classic_layout, 'classic_layout'), (self.classic_swap_avatars, 'classic_swap_avatars')):
+                    field.set(values[key])
+                self.use_default_audio.set(values['audio_mode'] == 'default')
+                mode = values['audio_mode']
+                self.follow_phase3_audio.set(mode == 'auto')
+                key = self._audio_source_key()
+                if mode == 'mixed' and self.audio_stream_options:
+                    choice = self.audio_sources.get(key, [])
+                    if len(choice) != 1 or choice[0] not in self.audio_stream_options:
+                        self.audio_sources[key] = [next(iter(self.audio_stream_options))]
+                elif mode == 'split' and len(self.audio_sources.get(key, [])) == 1:
+                    self.audio_sources.pop(key, None)
+                self._phase3_audio_changed()
+                if root := values['draft_root']:
+                    self.draft.set(root)
+                if install := values['install']:
+                    self.install.set(install)
+                    self.font_options = list_fonts(Path(install))
+            finally:
+                self._applying_defaults = False
+            self.save_workspace_config()
+            self._load_layout_fields()
+            self._load_style_fields()
+            self.status.set('已应用全局导出默认值，可继续调整本项目参数。')
+        except (OSError, ValueError, tk.TclError) as exc:
+            messagebox.showerror('导出设置读取失败', str(exc))
+
+    def _reload_profile_options(self):
+        from pipeline.player_profiles import load_profiles
+        self.profile_options = {'项目设置 / 默认配置': ''}
+        try:
+            profiles = load_profiles()
+            self.profile_options.update({f'{int(slot):02d} · {profile["name"]}': slot
+                for slot, profile in sorted(profiles.items(), key=lambda pair: int(pair[0]))
+                if profile['players'] or profile['expression_directory']})
+        except (OSError, ValueError, KeyError) as exc:
+            self.status.set(f'无法读取玩家配置：{exc}')
+        self.player_profile_box.configure(values=tuple(self.profile_options))
+        current = next((label for label, slot in self.profile_options.items()
+                        if slot == self.player_profile_id.get()), next(iter(self.profile_options)))
+        self.player_profile_label.set(current)
+        self.player_profile_id.set(self.profile_options[current])
+
+    def _export_profile_changed(self, _event=None):
+        self.player_profile_id.set(self.profile_options.get(self.player_profile_label.get(), ''))
+        self.save_workspace_config()
+        if self.preview_data:
+            self.parse_preview(self.preview_data)
+
+    def _cover_track_key(self):
+        path = self.preview.get().strip()
+        if path and self.preview_track_id:
+            absolute = Path(path).expanduser().resolve()
+            try:
+                path = absolute.relative_to(self.workspace).as_posix()
+            except ValueError:
+                path = str(absolute)
+            return f'{path}:{self.preview_track_id}'
+        return ''
+
+    def _capture_cover_options(self):
+        return {'cover_mode': self.cover_mode.get(), 'cover_image': self.cover_image.get(),
+                'cover_time': self.cover_time.get(), 'custom_cover': deepcopy(self.custom_cover)}
+
+    def _restore_cover_options(self):
+        saved = self.track_cover_options.get(self._cover_track_key()) or {}
+        self.cover_mode.set(saved.get('cover_mode', 'auto'))
+        self.cover_image.set(saved.get('cover_image', ''))
+        self.cover_time.set(saved.get('cover_time', '0'))
+        self.custom_cover = deepcopy(saved.get('custom_cover'))
+
     def save_config(self):
         try:
             value = self.draft.get().strip()
@@ -1930,21 +2113,29 @@ class DraftGenerator:
             messagebox.showerror('保存配置失败', str(exc))
 
     def save_workspace_config(self):
+        if self._applying_defaults:
+            return
         self.workspace.mkdir(parents=True, exist_ok=True)
         people = dict(self.local_settings.get('people', {}))
         directories = {person: value.get().strip() for person, value in self.person_dirs.items()}
         for person, folder in getattr(self, 'inherited_person_dirs', {}).items():
             if directories.get(person) == folder:
                 directories[person] = ''
+        companion_directories = {p: var.get().strip() for p, var in self.companion_dirs.items()}
+        for person, folder in self.inherited_companion_dirs.items():
+            if companion_directories.get(person) == folder:
+                companion_directories[person] = ''
         people.update({p: {'enabled': self.person_selected[p].get(),
                            'expression_directory': path,
                            'gif_directory': path,  # backward-compatible settings key
-                           'companion_expression_directory': self.companion_dirs[p].get(),
-                           'companion_directory_configured': bool(self.companion_dirs[p].get().strip()),
+                           'companion_expression_directory': companion_directories[p],
+                           'companion_directory_configured': bool(companion_directories[p]),
                            'positions': [side for side, flag in self.person_positions.get(p, {}).items() if flag.get()],
                            **{key: var.get() for key, var in self.person_layout_vars.get(p, {}).items()}}
                        for p, path in directories.items()})
-        data = {'draft_root': self.draft.get().strip(), 'project_name': self.name.get().strip(),
+        data = {**self.local_settings, 'draft_root': self.draft.get().strip(), 'install': self.install.get().strip(),
+                'fps': self.fps.get(), 'player_profile_id': self.player_profile_id.get(),
+                'project_name': self.name.get().strip(),
                 'project_name_base': self.project_name_base,
                 'project_track_suffix': self.project_track_suffix,
                 'video': self.video.get().strip(), 'preview': self.preview.get().strip(),
@@ -1971,6 +2162,9 @@ class DraftGenerator:
         data['subtitle_style'] = self.subtitle_style
         data['person_styles'] = self.person_styles
         data['target_version'] = self.target_version.get()
+        if key := self._cover_track_key():
+            self.track_cover_options[key] = self._capture_cover_options()
+        data['track_cover_options'] = self.track_cover_options
         if self.generating and data != self.local_settings:
             self._generation_settings_changed = True
             self.status.set('设置已保存；本次生成使用旧设置，完成后请重新生成，避免覆盖当前设置。')
@@ -1979,6 +2173,9 @@ class DraftGenerator:
         self.pending = self.pending_report = None
 
     def close(self):
+        if self.saving:
+            self.status.set('正在写入并登记草稿，完成后才能关闭。')
+            return
         for editor in self._cover_editors.values():
             if editor.winfo_exists():
                 editor.close()
@@ -2020,24 +2217,29 @@ class DraftGenerator:
 
     def project_path(self):
         name = self.name.get().strip()
-        if not name or name in ('.', '..') or Path(name).name != name or any(c in name for c in '<>:"/\\|?*'):
+        if (not name or name.endswith('.') or PureWindowsPath(name).is_reserved() or Path(name).name != name
+                or any(ord(c) < 32 or c in '<>:"/\\|?*' for c in name)):
             raise ValueError('请输入有效的项目名称')
-        root = Path(self.draft.get().strip()).resolve()
+        root_text = self.draft.get().strip()
+        if not root_text:
+            raise ValueError('请选择剪映草稿目录')
+        root = Path(root_text).expanduser().resolve()
         if not root.is_dir():
             raise FileNotFoundError(f'剪映项目目录不存在：{root}')
         return root / name
 
-    def _version_reference(self):
-        """Cache the version fields of a healthy draft from this installation."""
-        if self.target_version.get() == '9.0.1':
+    @staticmethod
+    def _version_for_values(mode, root, install):
+        if mode == '9.0.1':
             return {'app_version': '9.0.1', 'new_version': '143.0.0', 'version': 360000}
-        root = self.draft.get().strip()
-        cached = getattr(self, '_cached_version', None)
-        if cached is None or cached[0] != root:
-            self._cached_version = (root, detect_local_draft_version(root))
-        return self._cached_version[1]
+        return detect_local_draft_version(root, Path(install).expanduser())
+
+    def _version_reference(self):
+        return self._version_for_values(self.target_version.get(), self.draft.get().strip(), self.install.get().strip())
 
     def create_project(self):
+        if self.generating or self.saving:
+            return
         try:
             ensure_jianying_closed()
             from pyJianYingDraft import DraftFolder, VideoMaterial
@@ -2070,7 +2272,7 @@ class DraftGenerator:
                     payload['all_draft_store'] = kept
                     registration.write_root_meta_info(payload)
                     registration.remove_stale_draft_folder_mappings(stale_ids)
-            script = folder.create_draft(project.name, material.width, material.height, fps=30)
+            script = folder.create_draft(project.name, material.width, material.height, fps=self._export_fps())
             ref = self._version_reference()
             apply_local_version(script.content, ref)
             meta_path = project / 'draft_meta_info.json'
@@ -2082,7 +2284,7 @@ class DraftGenerator:
             # restamp the freshly written draft with this installation's version.
             from pyJianYingDraft import DraftCryptoConfig, JianyingDraftCryptoCodec
             from pyJianYingDraft.draft_codec import load_json_object_with_codec
-            codec = JianyingDraftCryptoCodec(DraftCryptoConfig(jy_install_dir=JY_DIR))
+            codec = JianyingDraftCryptoCodec(DraftCryptoConfig(jy_install_dir=Path(self.install.get().strip()).expanduser()))
             ref = self._version_reference()
             for name in ('draft_info.json', 'draft_content.json'):
                 main = project / name
@@ -2109,11 +2311,13 @@ class DraftGenerator:
         if not p:
             return
         if Path(p).resolve() != Path(self.preview.get()).resolve():
-            self.cover_mode.set('auto')
-            self.cover_image.set('')
+            self.save_workspace_config()
             self._cover_request_id += 1
             self.preview.set(p)
-        self.parse_preview()
+            self.preview_track_id = ''
+            self.parse_preview(restore_cover=True)
+        else:
+            self.parse_preview()
 
     def validate(self):
         try:
@@ -2123,7 +2327,7 @@ class DraftGenerator:
             main = next((folder / n for n in ('draft_content.json', 'draft_info.json')
                          if (folder / n).is_file()), None)
             if main is None: raise FileNotFoundError('找不到剪映草稿主文件')
-            codec = JianyingDraftCryptoCodec(DraftCryptoConfig(jy_install_dir=JY_DIR))
+            codec = JianyingDraftCryptoCodec(DraftCryptoConfig(jy_install_dir=Path(self.install.get().strip()).expanduser()))
             data, _ = load_json_object_with_codec(main, content_codec=codec)
             mats = data.get('materials', {}).get('videos', [])
             paths = sorted({m.get('path', '') for m in mats if m.get('path') and
@@ -2166,10 +2370,12 @@ class DraftGenerator:
 
     def _edit_global_players(self):
         from pipeline.player_profiles import default_profile_slot
-        if edit_player_settings(self.root, profile_slot=int(default_profile_slot() or 1)) and self.preview_data:
-            self.parse_preview(self.preview_data)
+        if edit_player_settings(self.root, profile_slot=int(self.player_profile_id.get() or default_profile_slot() or 1)):
+            self._reload_profile_options()
+            if self.preview_data:
+                self.parse_preview(self.preview_data)
 
-    def parse_preview(self, data=None):
+    def parse_preview(self, data=None, *, restore_cover=False):
         try:
             from pipeline.build_jianying import load_preview_for_draft, speaker_key
             self.preview_data = data if data is not None else load_preview_for_draft(Path(self.preview.get()))
@@ -2181,9 +2387,13 @@ class DraftGenerator:
                                    if track.get('id') == self.preview_track_id), None)
             if selected_track is None:
                 raise ValueError('请选择有效的预览轨道')
+            if restore_cover:
+                self._restore_cover_options()
             self._set_project_name_for_track(selected_track, tracks)
-            from pipeline.player_profiles import selected_profile
+            from pipeline.player_profiles import export_profile, profile_directories, selected_profile
+            selected_profile_slot = export_profile(self.player_profile_id.get())
             settings = selected_profile()
+            from pipeline.draft_export import person_folders
             speakers, player_names = {}, {}
             for clip in selected_track.get('clips', []):
                 if clip.get('track') != 'voice':
@@ -2205,6 +2415,7 @@ class DraftGenerator:
             for w in self.people_frame.winfo_children(): w.destroy()
             self.person_dirs = {}
             self.inherited_person_dirs = {}
+            self.inherited_companion_dirs = {}
             self.companion_dirs = {}
             self.person_selected = {}
             self.person_positions = {}
@@ -2218,12 +2429,12 @@ class DraftGenerator:
             legacy_companion_default = str(Path.home() / 'Downloads' / 'Companion' / 'Boy')
             for i, person in enumerate(people):
                 saved = self.local_settings.get('people', {}).get(person, {})
+                folders = person_folders(person, player_names[person], saved, {}, selected_profile_slot, settings)
                 saved_directory = saved.get('expression_directory') or saved.get('gif_directory', '')
-                if not saved_directory and (person.startswith('player:') or person.startswith('unassigned:player')):
-                    default = expression_directory(settings, player_names[person])
-                    if default:
-                        saved_directory = str(resolve_expression_directory(default))
-                        self.inherited_person_dirs[person] = saved_directory
+                if (not saved_directory and person.startswith(('player:', 'unassigned:player'))
+                        and folders['expression_directory']):
+                    saved_directory = str(resolve_expression_directory(folders['expression_directory']))
+                    self.inherited_person_dirs[person] = saved_directory
                 folder = resolve_expression_directory(saved_directory)
                 var = tk.StringVar(value=str(folder) if folder else '')
                 self.person_dirs[person] = var
@@ -2232,6 +2443,10 @@ class DraftGenerator:
                 if (saved_companion_directory == legacy_companion_default
                         and not saved.get('companion_directory_configured')):
                     saved_companion_directory = ''
+                if not saved_companion_directory and selected_profile_slot:
+                    saved_companion_directory = profile_directories(selected_profile_slot, player_names[person])[1]
+                    if saved_companion_directory:
+                        self.inherited_companion_dirs[person] = saved_companion_directory
                 companion_dir = tk.StringVar(value=saved_companion_directory)
                 self.companion_dirs[person] = companion_dir
                 companion = tk.BooleanVar(value=saved.get('companion', False))
@@ -2329,12 +2544,11 @@ class DraftGenerator:
                                         if track_id == self.preview_track_id))
 
     def _preview_track_changed(self, _event=None):
-        self.preview_track_id = self.preview_track_options.get(self.preview_track_var.get(), '')
-        self.cover_mode.set('auto')
-        self.cover_image.set('')
-        self._cover_request_id += 1
         try:
             self.save_workspace_config()
+            self.preview_track_id = self.preview_track_options.get(self.preview_track_var.get(), '')
+            self._cover_request_id += 1
+            self._restore_cover_options()
             self.parse_preview()
         except Exception as exc:
             messagebox.showerror('切换预览轨道失败', str(exc))
@@ -2389,7 +2603,7 @@ class DraftGenerator:
         return self.preview_track_id
 
     def generate(self):
-        if self.generating:
+        if self.generating or self.saving:
             return
         try:
             from pipeline.build_jianying import load_preview_for_draft
@@ -2397,7 +2611,7 @@ class DraftGenerator:
             if latest_preview != self.preview_data and not self.parse_preview(latest_preview):
                 return
             if not self.preview_data: return
-            reference = self._version_reference()
+            fps = self._export_fps()
             video = self.video.get().strip()
             if not video or not Path(video).is_file():
                 raise FileNotFoundError('请选择有效的主视频素材，然后生成预览。')
@@ -2407,7 +2621,7 @@ class DraftGenerator:
                 self._refresh_audio_source_preferences()
             elif not self.use_default_audio.get() and not self.audio_streams:
                 self._refresh_audio_streams()
-            phase3_mixed = not self.use_default_audio.get() and self._using_phase3_mix()
+            phase3_mixed = not self.use_default_audio.get() and self._using_mixed_audio()
             split_audio = not self.use_default_audio.get() and not phase3_mixed
             game_volume = mic_volume = 100
             audio_pre_ms = audio_post_ms = 0
@@ -2441,7 +2655,10 @@ class DraftGenerator:
 
         snapshot = {
             'video': video,
-            'reference': reference,
+            'fps': fps,
+            'version': self.target_version.get(),
+            'draft_root': self.draft.get().strip(),
+            'install': self.install.get().strip(),
             'preview': json.loads(json.dumps(self.preview_data)),
             'track_id': self.selected_track_id(),
             'cut_outside': self.cut.get(),
@@ -2478,6 +2695,7 @@ class DraftGenerator:
         self.generating = True
         self.pending = self.pending_report = None
         self.generate_button.configure(state='disabled')
+        self.save_button.configure(state='disabled')
         self.status.set('正在准备草稿预览；缓存的音轨会直接复用。')
         threading.Thread(target=self._generate_worker, args=(snapshot,), daemon=True).start()
 
@@ -2485,8 +2703,11 @@ class DraftGenerator:
         try:
             from pipeline.build_jianying import build_content, create_blank_template
             video = snapshot['video']
+            self._set_generation_status('读取草稿版本和视频资料…')
+            snapshot['reference'] = self._version_for_values(snapshot['version'], snapshot['draft_root'], snapshot['install'])
+            self._set_generation_status('准备音轨与缓存…')
             template = create_blank_template(video, snapshot['layout_positions'],
-                                             snapshot['subtitle_style'],
+                                             snapshot['subtitle_style'], fps=snapshot['fps'],
                                              version_reference=snapshot['reference'])
             template.update(snapshot['template_identity'])
             audio_tracks = self._prepare_draft_audio(snapshot)
@@ -2496,6 +2717,7 @@ class DraftGenerator:
                 from pipeline.build_jianying import speaker_key
                 selected_track = next(t for t in snapshot['preview']['tracks'] if t['id'] == snapshot['track_id'])
                 selected_people = {speaker_key(c) for c in selected_track['clips'] if c.get('track') == 'voice'}
+            self._set_generation_status('组装画面、字幕和音频…')
             pending, report = build_content(
                 template, snapshot['preview'], snapshot['track_id'],
                 cut_outside=snapshot['cut_outside'], audio_tracks=audio_tracks,
@@ -2510,7 +2732,7 @@ class DraftGenerator:
                 speaker_layouts={} if default_subtitles else snapshot['speaker_layouts'],
                 layout_positions=snapshot['layout_positions'],
                 subtitle_style=snapshot['subtitle_style'],
-                version_reference=snapshot['reference'], allow_empty_voice=default_subtitles)
+                version_reference=snapshot['reference'], allow_empty_voice=True)
             if default_subtitles:
                 report['missing_emotions'] = []
             result = (pending, report, snapshot)
@@ -2547,7 +2769,8 @@ class DraftGenerator:
                            'positions': {k: v.get() for k, v in self.person_positions.get(p, {}).items()},
                            'layout': {k: v.get() for k, v in self.person_layout_vars.get(p, {}).items()}}
                        for p in self.person_dirs},
-            'version': self.target_version.get(),
+            'version': self.target_version.get(), 'install': self.install.get(), 'fps': self.fps.get(),
+            'player_profile_id': self.player_profile_id.get(), 'cover_options': self._capture_cover_options(),
         }, ensure_ascii=False, sort_keys=True)
 
     def _show_generation_error(self, error):
@@ -2560,6 +2783,7 @@ class DraftGenerator:
     def _finish_generation(self, result, error):
         self.generating = False
         self.generate_button.configure(state='normal')
+        self.save_button.configure(state='normal')
         if error is not None:
             self.pending = self.pending_report = None
             self._show_generation_error(error)
@@ -2573,13 +2797,14 @@ class DraftGenerator:
             messagebox.showwarning('设置已更改', '生成期间界面设置或配置文件发生变化。旧预览不会覆盖当前设置，请重新生成预览。')
             return
         self.pending, self.pending_report, snapshot = result
+        self.pending_snapshot = snapshot
         report = self.pending_report
         if snapshot['use_default_audio']:
             audio_summary = '使用视频默认音轨'
             audio_detail = ('视频默认音频已按同步设置放置在独立音轨。' if report.get('default_audio_detached')
                             else '视频默认音频随视频片段保留。')
         elif snapshot.get('phase3_mixed_audio'):
-            audio_summary = f'阶段 3 混合音轨 · 源流 {snapshot["audio_streams"][0]}'
+            audio_summary = snapshot.get('audio_source_status') or f'混合音轨 · 源流 {snapshot["audio_streams"][0]}'
             audio_detail = '混音完整随场景保留。'
         else:
             audio_summary = (f'游戏轨取源流 {snapshot["audio_streams"][0]}（{snapshot["game_volume"]}%） / '
@@ -2603,6 +2828,14 @@ class DraftGenerator:
                        f'{report["subtitle_style"]["effect_style_id"] or "无花字"} / '
                        f'{report["subtitle_style"]["size"]} 号 / {snapshot["color"]}')]
         self.log.delete('1.0', 'end')
+        track = next(item for item in snapshot['preview']['tracks'] if item['id'] == snapshot['track_id'])
+        override_ranges = {(clip.get('src'), clip.get('start'), clip.get('end')) for clip in track.get('clips', [])
+                           if isinstance(clip.get('subtitle_override'), dict) and clip['subtitle_override']}
+        styled = sum((item.get('src'), item.get('original_start'), item.get('original_end')) in override_ranges
+                     for item in report.get('dialogues', []))
+        lines.insert(1, f'草稿帧率：{snapshot["fps"]} fps')
+        if styled:
+            lines.append(f'导出单句字幕样式：{styled} 条。')
         if sync_ranges := report.get('audio_sync_ranges'):
             lines.append(f'音画同步：已应用 {len(sync_ranges)} 个原片区间。')
         if sync_points := report.get('audio_sync_points'):
@@ -2625,132 +2858,158 @@ class DraftGenerator:
         if report.get('missing_emotions'):
             self.log.insert('end', '\n缺少表情文件，已跳过对应 PNG：' + '；'.join(
                 f"{item['person']} / {item['emotion']}" for item in report['missing_emotions']))
-        self.status.set('预览已生成；未写入草稿。确认后点击“保存草稿”。')
+        self.status.set('预览已生成；未写入草稿。确认后点击“导出草稿”。')
 
     def save(self):
+        if self.saving or self.generating:
+            return
         if self.pending is None:
             messagebox.showwarning('还没有预览', '请先点击“生成预览”。')
             return
-        report = self.pending_report or {}
-        native_cover_asset = None
-        native_cover_committed = False
+        from pipeline.draft_export import existing_draft
+
         try:
-            ensure_jianying_closed()
+            if self.pending_snapshot is not None:
+                before = json.loads(self.pending_snapshot['settings_state'])
+                current = json.loads(self._generation_state())
+                # The draft name is not used to construct the timeline; allow a
+                # different name after declining an overwrite.
+                before.pop('name', None)
+                current.pop('name', None)
+                if current != before:
+                    raise ValueError('预览生成后导出设置已改变，请重新生成预览。')
+                from pipeline.build_jianying import load_preview_for_draft
+                if load_preview_for_draft(Path(self.preview.get())) != self.pending_snapshot['preview']:
+                    raise ValueError('预览文件或源对白已变更，请重新生成预览。')
+            target = self.project_path()
+            install_text = self.install.get().strip()
+            install = Path(install_text).expanduser().resolve()
+            if not install_text or not install.is_dir():
+                raise ValueError(f'请选择有效的剪映安装目录：{install}')
+            expected = existing_draft(target, True)
+            if expected is not None and not messagebox.askyesno(
+                    '确认覆盖现有草稿',
+                    f'将替换这个剪映草稿：\n{target}\n\n原草稿会保留在草稿目录下的隐藏备份中。\n要继续吗？',
+                    parent=self.root, default='no'):
+                self.status.set('未覆盖草稿；可修改名称后另存。')
+                return
+            snapshot = {'target': target, 'install': install, 'expected': expected,
+                        'draft': self.pending, 'report': self.pending_report or {},
+                        'cover_mode': self.cover_mode.get(), 'cover_image': self.cover_image.get().strip(),
+                        'layered_cover': deepcopy(self._selected_cover()),
+                        'cover_base': self._cover_asset_base(), 'cover_font': self.cover_default_font}
+        except Exception as exc:
+            messagebox.showerror('保存失败', str(exc))
+            return
+
+        self.saving = True
+        self.generate_button.configure(state='disabled')
+        self.save_button.configure(state='disabled')
+        self.audio_progress.configure(mode='indeterminate')
+        self.audio_progress.start(15)
+        self.status.set('正在检查草稿设置…（生成剪映项目，不渲染成片）')
+        events = Queue()
+
+        def poll():
+            try:
+                while True:
+                    stage, result = events.get_nowait()
+                    if stage == 'progress':
+                        self.status.set(f'{result}…（生成剪映项目，不渲染成片）')
+                    else:
+                        self._finish_save(result if stage == 'done' else None,
+                                          result if stage == 'error' else None)
+                        return
+            except Empty:
+                self.root.after(35, poll)
+
+        def worker():
+            try:
+                result = self._save_snapshot(snapshot, lambda stage: events.put(('progress', stage)))
+            except Exception as exc:
+                events.put(('error', exc))
+            else:
+                events.put(('done', result))
+
+        self.root.after(0, poll)
+        threading.Thread(target=worker, daemon=True).start()
+
+    @staticmethod
+    def _save_snapshot(snapshot, progress):
+        from pipeline.draft_export import publish_draft
+        from pipeline.jianying_cover import prepare_cover, prepare_default_cover
+
+        progress('检查草稿设置')
+        ensure_jianying_closed()
+        target, install = snapshot['target'], snapshot['install']
+        draft = deepcopy(snapshot['draft'])
+        previous = None
+        if snapshot['expected'] is not None:
             from pyJianYingDraft import DraftCryptoConfig, JianyingDraftCryptoCodec
             from pyJianYingDraft.draft_codec import load_json_object_with_codec
-            from pyJianYingDraft.draft_registration import DraftFolderRegistration
-            source = self.project_path()
-            if not source.exists():
-                pending, pending_report = self.pending, self.pending_report
-                self.create_project()
-                self.pending, self.pending_report = pending, pending_report
-                if not source.exists():
-                    raise RuntimeError('无法创建目标草稿，请检查项目目录。')
 
-            source_main = next((source / n for n in ('draft_content.json', 'draft_info.json')
-                                if (source / n).is_file()), None)
-            if source_main is None:
-                raise FileNotFoundError(f'项目中找不到剪映主文件：{source}')
-            name = self.name.get().strip()
-            if not name or Path(name).name != name: raise ValueError('请输入有效的草稿名称')
-            codec = JianyingDraftCryptoCodec(DraftCryptoConfig(jy_install_dir=JY_DIR))
-            _old_content, _source_encrypted = load_json_object_with_codec(source_main, content_codec=codec)
-            draft = json.loads(json.dumps(self.pending, ensure_ascii=False))
-            draft['id'] = _old_content.get('id') or draft['id']
-            draft['name'] = name
-            meta_path = source / 'draft_meta_info.json'
-            meta, meta_encrypted = load_json_object_with_codec(meta_path, content_codec=codec)
-            cover_bytes = None
-            cover_mode = self.cover_mode.get()
-            layered_cover = self._selected_cover()
-            if layered_cover is not None:
-                from pipeline.cover_assets import cover_jpeg
-                cover_bytes = cover_jpeg(layered_cover, self._cover_asset_base(),
-                                         self.cover_default_font, draft.get('canvas_config', {}))
-            elif cover_mode == 'image' and self.cover_image.get().strip():
-                from pipeline.jianying_cover import prepare_cover
-                cover_bytes = prepare_cover(self.cover_image.get().strip(), draft.get('canvas_config', {}))
-            if cover_bytes is None:
-                from pipeline.jianying_cover import prepare_default_cover
-                cover_bytes = prepare_default_cover(draft, source, _old_content,
-                                                    reuse_existing=cover_mode == 'original')
-            if cover_bytes is not None:
-                from pipeline.jianying_cover import apply_cover_metadata
-                native_cover_asset = apply_cover_metadata(draft, meta, source, cover_bytes)
-            raw = json.dumps(draft, ensure_ascii=False)
-            # Jianying 6.0.1's native projects use one encrypted
-            # draft_content.json. Always write that canonical form, even when
-            # the blank pyJianYingDraft template started as draft_info.json.
-            target_main = source / 'draft_content.json'
-            encoded = codec.encode(raw)
-            temp_main = target_main.with_name(target_main.name + '.pending')
-            temp_main.write_bytes(encoded)
+            original = next((target / n for n in ('draft_content.json', 'draft_info.json')
+                             if (target / n).is_file()), None)
+            if original is not None:
+                codec = JianyingDraftCryptoCodec(DraftCryptoConfig(jy_install_dir=install))
+                previous, _ = load_json_object_with_codec(original, content_codec=codec)
+                if previous.get('id'):
+                    draft['id'] = previous['id']
+        progress('生成封面')
+        cover = snapshot['layered_cover']
+        if cover is not None:
+            from pipeline.cover_assets import cover_jpeg
+            image = cover_jpeg(cover, snapshot['cover_base'], snapshot['cover_font'], draft.get('canvas_config', {}))
+        elif snapshot['cover_mode'] == 'image' and snapshot['cover_image']:
+            image = prepare_cover(snapshot['cover_image'], draft.get('canvas_config', {}))
+        else:
+            image = prepare_default_cover(draft, target, previous,
+                                          reuse_existing=snapshot['cover_mode'] == 'original')
+        progress('写入并登记草稿')
+        backup = publish_draft(target, install, draft, image, expected_existing=snapshot['expected'],
+                               retain_previous=snapshot['expected'] is not None)
+        return target, backup, draft, snapshot['report']
 
-            meta.update(draft_id=draft['id'], draft_name=name, draft_fold_path=source.as_posix(),
-                        draft_root_path=str(source.parent), tm_duration=draft['duration'],
-                        tm_draft_modified=int(__import__('time').time() * 1e6),
-                        draft_new_version=draft.get('new_version', ''))
-            sync_media_metadata(draft, meta)
-            meta_text = json.dumps(meta, ensure_ascii=False)
-            temp_meta = meta_path.with_name(meta_path.name + '.pending')
-            temp_meta.write_bytes(codec.encode(meta_text) if meta_encrypted else meta_text.encode('utf-8'))
+    def _finish_save(self, result, error):
+        self.saving = False
+        self.audio_progress.stop()
+        self.audio_progress.configure(mode='determinate', value=0 if error else 100)
+        self.generate_button.configure(state='normal')
+        self.save_button.configure(state='normal')
+        self._update_target_path()
+        if error:
+            self.status.set('草稿导出未完成，请查看错误详情。')
+            messagebox.showerror('保存失败', str(error))
+            return
+        target, backup, draft, report = result
+        self.pending = self.pending_report = self.pending_snapshot = None
+        self.template = draft
+        self.saved_output = target
+        self.open_output_button.configure(state='normal')
+        self._refresh_cover_preview()
+        skipped = len(report.get('skipped_timing_dialogues', []))
+        self.status.set(f'已保存并登记草稿：{target} · {draft.get("duration", 0) / 1e6:.3f} 秒'
+                        f' · {report.get("dialogue_count", 0)} 条对白'
+                        + (f' · 跳过 {skipped} 条时间异常对白' if skipped else ''))
+        detail = f'草稿已保存：\n{target}\n\n区间对齐：{report.get("timing", "已按帧对齐")}'
+        if backup:
+            detail += f'\n\n原草稿备份：\n{backup}'
+        messagebox.showinfo('保存完成', detail)
 
-            verified, _ = load_json_object_with_codec(temp_main, content_codec=codec)
-            if verified != draft:
-                raise RuntimeError('写入校验失败：保存后的草稿与生成预览不一致。')
-
-            output_root = source.parent
-            userdata = output_root.parent.parent if output_root.parent.name == 'Projects' else None
-            registration = DraftFolderRegistration(str(output_root),
-                user_data_path=str(userdata) if userdata else None, content_codec=codec)
-            now = registration.current_timestamp_us()
-            entry = registration.build_root_meta_entry(existing_entry=None,
-                draft_json_file=str(target_main), draft_name=name,
-                draft_path=str(source), draft_id=draft['id'], draft_new_version=draft.get('new_version',''),
-                tm_draft_create=now, tm_draft_modified=now, tm_duration=draft['duration'],
-                timeline_materials_size=meta.get('draft_timeline_materials_size_',0))
-            payload = registration.read_root_meta_payload()
-            payload['all_draft_store'] = [item for item in payload['all_draft_store']
-                                         if not same_draft_folder(item, source)]
-            registration.upsert_root_meta_entry(payload['all_draft_store'],entry,str(source),draft['id'])
-
-            if cover_bytes is not None:
-                cover_path = source / 'draft_cover.jpg'
-                temp_cover = source / 'draft_cover.jpg.pending'
-                temp_cover.write_bytes(cover_bytes)
-                if cover_path.is_file():
-                    backup_dir = source / '.backup'
-                    backup_dir.mkdir(exist_ok=True)
-                    shutil.copy2(cover_path, backup_dir / f'draft_cover-{time.time_ns()}.jpg')
-                os.replace(temp_cover, cover_path)
-            os.replace(temp_main, target_main)
-            native_cover_committed = True
-            os.replace(temp_meta, meta_path)
-            registration.write_root_meta_info(payload)
-            # Keep one authoritative timeline. Preserve the template file in
-            # the recoverable backup folder if it used the alternate filename.
-            for legacy_name in ('draft_info.json',):
-                legacy = source / legacy_name
-                if legacy != target_main and legacy.exists():
-                    backup_dir = source / '.backup'
-                    backup_dir.mkdir(exist_ok=True)
-                    backup_path = backup_dir / f'{legacy_name}.stale-{draft["id"]}'
-                    if backup_path.exists():
-                        backup_path = backup_dir / f'{legacy_name}.stale-{draft["id"]}-{int(time.time())}'
-                    shutil.move(str(legacy), str(backup_path))
-            self.pending = None
-            self.pending_report = None
-            self.template = draft
-            self._refresh_cover_preview()
-            self.status.set(f'已保存并登记草稿：{source}')
-            messagebox.showinfo('保存完成', f'草稿已保存：\n{source}\n\n区间对齐：{report.get("timing", "已按帧对齐")}')
-        except Exception as exc:
-            if native_cover_asset is not None and not native_cover_committed:
-                try:
-                    native_cover_asset.unlink(missing_ok=True)
-                except OSError:
-                    pass
-            messagebox.showerror('保存失败', str(exc))
+    def _open_saved_output(self):
+        if self.saved_output is None:
+            return
+        try:
+            if not self.saved_output.is_dir():
+                raise FileNotFoundError(f'草稿目录已不存在：{self.saved_output}')
+            if os.name == 'nt':
+                os.startfile(str(self.saved_output))
+            elif os.sys.platform == 'darwin':
+                subprocess.Popen(['open', str(self.saved_output)])
+            else:
+                subprocess.Popen(['xdg-open', str(self.saved_output)])
+        except OSError as exc:
+            messagebox.showerror('无法打开草稿文件夹', str(exc))
 
 
 def main():
