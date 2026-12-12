@@ -99,10 +99,32 @@
   #eventScoreChart .scorePoint.used{fill:#ff5a60;stroke-width:1.7}
   #eventScoreChart .scorePoint.seekable{cursor:pointer}
   #eventScoreChart .previewScoreLine{fill:none;stroke:#ff5a60;stroke-width:1.6}
-  #previewExpressions{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;overflow:hidden}
+  :is(#previewExpressions,#previewStyledSubtitles){position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;overflow:hidden}
   #previewExpressions img{position:absolute;object-fit:contain}
   #previewExpressions img[data-side="left"]{object-position:left bottom}
   #previewExpressions img[data-side="right"]{object-position:right bottom}
+  #previewStyledSubtitles{container-type:size;color:#fff}
+  .previewStyledCaption{position:absolute;line-height:1.2;max-width:80%;width:max-content;
+    overflow-wrap:anywhere;white-space:pre-wrap;text-align:center;transform:translate(-50%,-50%);
+    background:#10141bc7;border-radius:4px;padding:2px 6px;font-weight:600;font-size:15px}
+  .previewStyledCaption.inheritY{transform:translateX(-50%)}
+  .previewStyledFlow{position:absolute;inset:0 0 12%;display:flex;flex-direction:column;justify-content:flex-end;gap:3px}
+  .previewStyledFlow.hasNativeCue{bottom:24%}
+  .previewStyledFlow .previewStyledCaption{position:relative}
+  .dialogStyledMark{font-size:11px;color:#8a5b12}
+  .chip.styledSubtitle .txt::before{content:"样式 · ";font-weight:700}
+  .chip.styledSubtitle.tinyChip::after{content:"";position:absolute;top:1px;left:2px;width:4px;height:4px;background:#fbc850;border-radius:50%}
+  #lineSubtitleDialog{width:min(520px,92vw);max-height:90vh;overflow:auto}
+  #lineSubtitleForm{display:grid;gap:9px}
+  #lineSubtitleForm label{display:grid;gap:3px}
+  #lineSubtitleForm input:not([type=file]),#lineSubtitleForm textarea{width:100%}
+  #lineSubtitleForm fieldset{min-width:0;border:1px solid var(--pane-edge);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #lineSubtitleForm small{display:block;color:var(--muted)}
+  #lineSubtitleActions{display:flex;gap:6px;flex-wrap:wrap}
+  :is(#lineSubtitleError,#previewRangeError){color:#b53222;margin:0}
+  #previewRangeDialog{width:min(430px,91vw)}
+  #previewRangeForm{display:grid;gap:10px}
+  #previewRangeForm label:not([hidden]){display:grid;gap:3px}
   #video::cue{color:#fff;background:rgba(0,0,0,.78);font-weight:600}
   #workspace{display:flex;flex:1;min-height:0;overflow:hidden}
   #viewer,#dialogPanel,#savedPanel{overflow:hidden;min-height:0}
@@ -140,7 +162,7 @@
   .dialogRow:hover{background:#e9edf2}
   .dialogRow.hasDelete{grid-template-columns:minmax(0,1fr) auto;column-gap:6px}
   .dialogRow.hasDelete > .dialogMeta{grid-column:1}
-  .dialogRow.hasDelete > :is(.dialogText,.dialogTextEditor,.dialogEmotions){grid-column:1/-1}
+  .dialogRow.hasDelete > :is(.dialogText,.dialogEmotions){grid-column:1/-1}
   .dialogMeta{display:flex;align-items:center;flex-wrap:wrap;gap:2px 6px;font-size:11px;color:var(--muted)}
   .dialogTiming{display:inline-flex;align-items:center;gap:6px;margin-left:auto;
     white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -150,10 +172,8 @@
   .dialogRow .dialogAvatars{gap:4px}
   .dialogText.editable{cursor:text}
   .dialogText.editable:hover,.dialogText.editable:focus-visible{background:#eaf3ff;outline:1px solid #9ebbd6}
-  .dialogTextEditor{display:flex;align-items:flex-start;gap:3px}
-  .dialogTextEditor textarea,#batchDialogueRows textarea{width:100%;min-width:0;resize:vertical;
+  #batchDialogueRows textarea{width:100%;min-width:0;resize:vertical;
     padding:4px 6px;border:1px solid #9ebbd6;font:inherit;color:var(--text);background:#fff}
-  .dialogTextEditor button{padding:2px 6px}
   #batchDialogueDialog{width:min(600px,calc(100vw - 24px))}
   #batchDialogueForm{display:flex;flex-direction:column;gap:8px}
   #batchDialogueRows{display:grid;gap:6px;max-height:55vh;overflow:auto;padding:2px}
@@ -396,8 +416,12 @@
     <button id="removeSelectedPreviewClips">删除选中片段</button>
     <button id="cutPreviewVoiceGaps" hidden>✂ 切掉选中语音之间的空白</button>
   </div>
+  <button id="addPreviewDialogueAtLane" hidden>添加对白…</button>
   <div id="previewClipOptions"><button id="associatePreview">关联</button>
   <button id="splitPreviewScene" hidden>✂ 分割区间</button>
+  <button id="editPreviewLineSubtitle" hidden>单句字幕样式…</button>
+  <button id="splitPreviewVoice" hidden>分割对白…</button>
+  <button id="trimPreviewRange" hidden>输入裁剪区间…</button>
   <button id="removePreviewClip">仅移除当前片段</button>
   <button id="confirmPreviewVoiceTiming" hidden>试听后确认当前对白时间</button>
   <hr class="contextMenuDivider" id="previewAssociationDivider" hidden>
@@ -449,6 +473,36 @@
   <div><button id="saveBatchDialogues" class="on" type="submit">保存修改</button>
     <button id="cancelBatchDialogues" type="button">取消</button></div>
 </form></dialog>
+<dialog id="lineSubtitleDialog" aria-labelledby="lineSubtitleTitle"><form id="lineSubtitleForm">
+  <strong id="lineSubtitleTitle">单句字幕 · 文字与样式</strong>
+  <small id="lineSubtitleTarget"></small>
+  <label>对白文字<textarea id="lineSubtitleText" rows="3" maxlength="10000" required></textarea></label>
+  <label>导出用字体文件路径<input id="lineSubtitleFontPath" placeholder="C:\Windows\Fonts\msyh.ttc"></label>
+  <label>浏览器预览字体（可选）<input id="lineSubtitleFontFile" type="file" accept=".ttf,.otf,.ttc"></label>
+  <button type="button" id="clearLineSubtitleFont">取消选择的预览字体</button>
+  <small>浏览器不会读取本机绝对路径。填写目标电脑字体路径用于草稿导出；选取字体文件仅供当前页面预览，不写入项目。留空沿用默认。</small>
+  <fieldset>
+    <label>字号（1–100）<input id="lineSubtitleSize" type="number" min="1" max="100" step="0.001"></label>
+    <label>颜色（#RRGGBB）<input id="lineSubtitleColor" placeholder="#FFD54F" maxlength="7"></label>
+    <label>水平位置（0–100%）<input id="lineSubtitleX" type="number" min="0" max="100" step="0.001"></label>
+    <label>垂直位置（0–100%）<input id="lineSubtitleY" type="number" min="0" max="100" step="0.001"></label>
+  </fieldset>
+  <p id="lineSubtitleError" role="alert" hidden></p>
+  <div id="lineSubtitleActions">
+    <button type="button" id="resetLineSubtitle">恢复默认样式</button>
+    <button type="submit" class="on" value="stage">应用到预览</button>
+    <button type="submit" value="save">应用并保存当前预览</button>
+    <button type="button" id="cancelLineSubtitle">取消</button>
+  </div>
+</form></dialog>
+<dialog id="previewRangeDialog" aria-labelledby="previewRangeTitle"><form id="previewRangeForm">
+  <strong id="previewRangeTitle"></strong>
+  <label id="previewRangeTextLabel" hidden>对白文字 <textarea id="previewRangeText" rows="3" maxlength="10000"></textarea></label>
+  <label id="previewRangeStartLabel">原片起点（秒） <input id="previewRangeStart" type="number" min="0" step="0.001" required></label>
+  <label id="previewRangeEndLabel">原片终点（秒） <input id="previewRangeEnd" type="number" min="0" step="0.001" required></label>
+  <p id="previewRangeError" role="alert" hidden></p>
+  <div><button type="submit" class="on">应用到预览</button> <button id="cancelPreviewRange" type="button">取消</button></div>
+</form></dialog>
 <dialog id="deleteAssociationDialog"><form method="dialog">
   <strong>确认删除关联？</strong><p id="deleteAssociationMessage"></p>
   <small>删除后可在受影响的预览轨中撤销。</small>
@@ -471,7 +525,10 @@
 <aside id="dialogPanel" aria-label="对话面板">
   <div class="dialogHead">
     <button id="dialogToggle" aria-controls="dialogBody" aria-expanded="true" title="折叠对话面板">◀</button>
-    <strong>对话</strong><small id="dialogCount"></small>
+    <strong>对话</strong>
+    <button id="addPreviewDialogue" type="button" hidden>添加对白…</button>
+    <button id="saveCurrentPreviewDialogue" type="button" hidden>保存当前预览</button>
+    <small id="dialogCount"></small>
   </div>
   <div id="dialogBody">
     <div class="dialogTabs" role="tablist" aria-label="对话面板">
@@ -537,6 +594,7 @@
         <img data-side="left" alt="" hidden>
         <img data-side="right" alt="" hidden>
       </div>
+      <div id="previewStyledSubtitles" aria-label="样式字幕" hidden></div>
       <div id="videoMsg"></div>
     </div>
     <div id="eventScoreOverlay" hidden>
@@ -1399,7 +1457,30 @@ function initApp(){
   }
   let subtitleSignature=null;
   const expressionLayer=$('previewExpressions'),expressionImages=[...expressionLayer.querySelectorAll('img')];
-  const expressionCues=new WeakMap();
+  const expressionCues=new WeakMap(),styleCues=new WeakMap();
+  const styledLayer=$('previewStyledSubtitles'),lineSubtitleFonts=new Map();
+  let styledSignature=null,loadedFontSerial=0;
+  function renderStyledCaptions(active){
+    const styles=active.map(cue=>styleCues.get(cue)).filter(Boolean);
+    const hasNativeCue=active.some(cue=>!styleCues.has(cue));
+    const signature=JSON.stringify([styles,hasNativeCue,video.videoHeight,styles.map(({style})=>lineSubtitleFonts.get(style.font_path)?.family||'')]);
+    if(signature===styledSignature)return;
+    styledSignature=signature;styledLayer.hidden=!styles.length;
+    const layers=[],flow=el('div','previewStyledFlow'+(hasNativeCue?' hasNativeCue':''));
+    for(const {style,text} of styles){
+      const caption=el('div','previewStyledCaption');caption.textContent=text;
+      caption.style.left=(style.x??50)+'%';
+      if(style.y===undefined){caption.classList.add('inheritY');flow.appendChild(caption);}
+      else{caption.style.top=style.y+'%';layers.push(caption);}
+      if(style.color)caption.style.color=style.color;
+      if(style.size!==undefined)
+        caption.style.fontSize='max(1px,'+(style.size*6*.5563504229830236*100/Math.max(1,video.videoHeight))+'cqh)';
+      const face=lineSubtitleFonts.get(style.font_path);
+      if(face)caption.style.fontFamily='"'+face.family+'", sans-serif';
+    }
+    if(flow.childElementCount)layers.push(flow);
+    styledLayer.replaceChildren(...layers);
+  }
   let expressionTrackBound=false;
   for(const image of expressionImages){
     image.onload=()=>{image.hidden=!image.naturalWidth;};
@@ -1409,6 +1490,7 @@ function initApp(){
     const layout=globalPlayerSettings.expressionLayout;
     const active=subtitleToggle.checked&&previewSubtitleTrack?.mode==='showing'
       ?Array.from(previewSubtitleTrack.activeCues||[]):[];
+    renderStyledCaptions(active);
     const assets=new Map();
     for(const cue of active){
       const asset=expressionCues.get(cue);
@@ -1431,6 +1513,7 @@ function initApp(){
     }
   }
   subtitleToggle.onchange=()=>renderPreviewSubtitles(compactPreview?compactPreviewKey:trackViewKey);
+  video.addEventListener('seeked',renderPreviewExpressions,{signal:timelineEvents.signal});
   video.textTracks?.addEventListener('change',()=>{
     if(previewSubtitleTrack&&!subtitleToggle.disabled)subtitleToggle.checked=previewSubtitleTrack.mode==='showing';
     renderPreviewExpressions();
@@ -1632,8 +1715,14 @@ function initApp(){
   }
   function openPreviewMenu(item,key,event){
     event.preventDefault();event.stopPropagation();hideSceneThumb();sceneMenu.hidden=dialogMenu.hidden=true;cancelSplit();
-    associationTarget={item,key};previewMenu.hidden=false;
+    const lane=event.target?.closest?.('.lane > .body[data-preview-voice]');
+    const time=lane?sourceTime((event.clientX-lane.getBoundingClientRect().left)/pps):null;
+    const voiceLane=lane&&lane.dataset.custom===key&&time>=0&&time<DUR
+      ?{time,sub:lane.dataset.previewVoice||'player'}:null;
     const selection=!item||selected.has(item.uid)?selectedPreviewClips(key):[];
+    if(!item&&!voiceLane&&!selection.length){associationTarget=null;closePreviewContextMenus();return;}
+    associationTarget={item,key,voiceLane};previewMenu.hidden=false;
+    $('addPreviewDialogueAtLane').hidden=!voiceLane;
     $('previewSelectionOptions').hidden=!selection.length;
     $('removeSelectedPreviewClips').textContent='删除选中片段（'+selection.length+'）';
     $('cutPreviewVoiceGaps').hidden=(item&&item.track!=='voice')||selection.filter(clip=>clip.track==='voice').length<2;
@@ -1645,6 +1734,10 @@ function initApp(){
     $('splitPreviewScene').hidden=item.track!=='scenes';
     $('splitPreviewScene').disabled=item.end-item.start<=.02;
     $('confirmPreviewVoiceTiming').hidden=item.track!=='voice'||!previewNeedsTimingReview(item);
+    $('editPreviewLineSubtitle').hidden=item.track!=='voice';
+    $('splitPreviewVoice').hidden=item.track!=='voice';
+    $('splitPreviewVoice').disabled=item.end-item.start<.002;
+    $('trimPreviewRange').hidden=!['scenes','voice'].includes(item.track);
     const linkedCount=associationCount(item.src);
     const canDelete=linkedCount>1;
     $('previewAssociationDivider').hidden=!canDelete;
@@ -1668,6 +1761,17 @@ function initApp(){
     $('removeSceneEndExtension').hidden=!canAlignScene||!alignment||alignment.original_end===item.end;
     $('removeSceneAlignment').hidden=!canAlignScene||!alignment;
   }
+  $('editPreviewLineSubtitle').onclick=event=>{
+    const target=associationTarget,location=anchorRect(event.currentTarget);associationTarget=null;closePreviewContextMenus();
+    if(target?.item)openLineSubtitleEditor(target.key,target.item,location);
+  };
+  $('addPreviewDialogueAtLane').onclick=event=>{
+    const target=associationTarget,location=anchorRect(event.currentTarget);
+    associationTarget=null;closePreviewContextMenus();
+    if(target?.voiceLane)openPreviewRangeEditor('add',target.key,null,location,target.voiceLane);
+  };
+  $('splitPreviewVoice').onclick=event=>openPreviewRangeFromMenu('split',event);
+  $('trimPreviewRange').onclick=event=>openPreviewRangeFromMenu('trim',event);
   $('removeSelectedPreviewClips').onclick=()=>{
     const target=associationTarget;associationTarget=null;closePreviewContextMenus();
     if(target)removePreviewItems(target.key,selectedPreviewClips(target.key));
@@ -1995,7 +2099,7 @@ function initApp(){
       track.play_order=track.play_order.flatMap(src=>src===item.src?(stillUsed?[src,...ids]:ids):[src]);
     }
     if(selected.delete(item.uid))pieces.forEach(piece=>selected.add(piece.uid));
-    associationHints.delete(item.uid);
+    associationHints.delete(item.uid);return pieces;
   }
   function cutSelectedVoiceGaps(key){
     const voices=selectedPreviewClips(key).filter(clip=>clip.track==='voice');
@@ -2344,33 +2448,6 @@ function initApp(){
     input.rows=2;input.maxLength=10000;input.value=text;
     return input;
   }
-  function editPreviewDialogueText(row,textNode){
-    const before=row.previewItem.label,editor=el('div','dialogTextEditor');
-    const input=previewDialogueInput(before),save=el('button','on','✓'),cancel=el('button','','×');
-    input.setAttribute('aria-label','修改对白文字');
-    save.type=cancel.type='button';save.title='保存修改';cancel.title='取消编辑';
-    save.setAttribute('aria-label',save.title);cancel.setAttribute('aria-label',cancel.title);
-    editor.onclick=editor.ondblclick=editor.oncontextmenu=e=>e.stopPropagation();
-    cancel.onclick=()=>{editor.replaceWith(textNode);textNode.focus();};
-    save.onclick=async()=>{
-      input.disabled=save.disabled=cancel.disabled=true;
-      try{
-        const {count,staged}=await savePreviewDialogueEdits([{row,before,text:input.value}]);
-        if(count){
-          renderDialogues();
-          notifyDrop(staged?'已暂存对白修改，请在预览轨道库点击「保存」':'已保存预览对白');
-        }
-        else cancel.onclick();
-      }catch(error){notifyDrop('保存对白失败：'+error.message,'err');}
-      finally{input.disabled=save.disabled=cancel.disabled=false;}
-    };
-    editor.onkeydown=e=>{
-      if(e.isComposing)return;
-      if(e.key==='Escape'&&!cancel.disabled){e.preventDefault();e.stopPropagation();cancel.click();}
-      if(e.key==='Enter'&&e.ctrlKey&&!save.disabled){e.preventDefault();save.click();}
-    };
-    editor.append(input,save,cancel);textNode.replaceWith(editor);input.focus();input.select();
-  }
   let visiblePreviewDialogues=[];
   function openBatchDialogues(event){
     if(!visiblePreviewDialogues.length)return;
@@ -2546,7 +2623,8 @@ function initApp(){
       const profile=globalPlayerSettings.players.find(item=>item.name===player);
       const url=MODE==='live'&&side&&(profile?.expression_directory||globalPlayerSettings.expression_directory)
         ?'/player-expression?'+new URLSearchParams({player,emotion:clip.emotion||clip.expression||'playing',profile:globalPlayerSettings.profileSlot||''}):'';
-      return previewVoicePlayback(clip,windows).map(({start,end})=>[start,end,text,side,url]);
+      const style=clip.subtitle_override&&Object.keys(clip.subtitle_override).length?clip.subtitle_override:null;
+      return previewVoicePlayback(clip,windows).map(({start,end})=>[start,end,text,side,url,style,style?clip.label.trim():'']);
     });
     subtitleToggle.disabled=!cues.length;
     $('previewSubtitleControl').title=cues.length?'显示当前预览轨道的对白和已配置的表情':'打开含有对白的预览轨道后可用';
@@ -2560,8 +2638,9 @@ function initApp(){
     if(signature!==subtitleSignature){
       if(previewSubtitleTrack.mode==='disabled')previewSubtitleTrack.mode='hidden';
       for(const cue of Array.from(previewSubtitleTrack.cues||[]))previewSubtitleTrack.removeCue(cue);
-      for(const [start,end,text,side,url] of cues){
-        const cue=new VTTCue(start,end,text);
+      for(const [start,end,text,side,url,style,plainText] of cues){
+        const cue=new VTTCue(start,end,style?'':text);
+        if(style)styleCues.set(cue,{style,text:plainText});
         if(url)expressionCues.set(cue,{side,url});
         previewSubtitleTrack.addCue(cue);
       }
@@ -2585,7 +2664,8 @@ function initApp(){
     Object.assign(custom[key][custom[key].length-1],{start:s.start,end:s.end,label:s.label,
       sub:s.sub,color:s.color,tip:s.tip});
     if(s.previewItem){Object.assign(custom[key][custom[key].length-1],{
-      player_id:s.player_id??null,player_name:s.player_name||'',player_color:s.player_color||'',emotion:s.emotion??null});
+      player_id:s.player_id??null,player_name:s.player_name||'',player_color:s.player_color||'',emotion:s.emotion??null,
+      ...(s.previewItem.subtitle_override?{subtitle_override:{...s.previewItem.subtitle_override}}:{})});
       const sourceTrack=previewTracks.find(t=>t.key===s.previewKey);
       if((sourceTrack?.dialogue_hash??'')!==dialogueHash)track.dialogue_hash='';}
     hidden.delete(key+':voice:'+s.sub);
@@ -2640,6 +2720,12 @@ function initApp(){
     }
     if(s.previewItem){
       const item=s.previewItem;
+      const location={left:event.clientX,top:event.clientY,bottom:event.clientY};
+      addButton('单句字幕样式…',()=>{
+        dialogMenu.hidden=true;openLineSubtitleEditor(s.previewKey,item,location);
+      });
+      addButton('分割对白…',()=>openPreviewRangeEditor('split',s.previewKey,item,location),item.end-item.start<.002);
+      addButton('输入裁剪区间…',()=>openPreviewRangeEditor('trim',s.previewKey,item,location));
       if(s.playbackRanges?.length)addButton('试听偏移后对白',()=>{
         dialogMenu.hidden=true;
         startPlay('__audio-offset-dialogue__',s.playbackRanges,s.playbackRanges[0].start,[],true);
@@ -2878,10 +2964,18 @@ function initApp(){
       }
       const text=el('div','dialogText');highlightDialog(text,s.label,query);
       if(editablePreviewDialogue(s)){
-        text.classList.add('editable');text.tabIndex=0;text.title='双击修改对白文字';
+        text.classList.add('editable');text.tabIndex=0;text.title='双击编辑单句字幕的文字与样式';
         text.onclick=e=>e.stopPropagation();
-        text.ondblclick=e=>{e.stopPropagation();editPreviewDialogueText(s,text);};
-        text.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();editPreviewDialogueText(s,text);}};
+        text.ondblclick=e=>{e.stopPropagation();openLineSubtitleEditor(s.previewKey,s.previewItem,text);};
+        text.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();openLineSubtitleEditor(s.previewKey,s.previewItem,text);}};
+      }
+      if(s.previewItem){
+        const style=el('button','dialogStyle','样式…');style.type='button';
+        style.title='编辑这条预览对白的字幕样式';
+        style.onclick=e=>{e.stopPropagation();openLineSubtitleEditor(s.previewKey,s.previewItem,style);};
+        meta.appendChild(style);
+        if(s.previewItem.subtitle_override&&Object.keys(s.previewItem.subtitle_override).length)
+          meta.appendChild(el('strong','dialogStyledMark','已设样式'));
       }
       row.appendChild(meta);
       if(s.previewItem){
@@ -2954,6 +3048,9 @@ function initApp(){
     const checking=tab==='overlap';
     dialogMenu.hidden=true;
     $('dialogTools').hidden=$('dialogList').hidden=checking;
+    $('saveDialogues').hidden=tab!=='source';
+    $('saveCurrentPreviewDialogue').hidden=tab==='source';
+    $('addPreviewDialogue').hidden=tab==='source';
     $('dialogOverlapPanel').hidden=!checking;
     if(checking)dialogMatches.clear();else renderPlayerRoster();
     resetDialogueList();
@@ -2967,6 +3064,16 @@ function initApp(){
   });
   $('dialogSearch').oninput=resetDialogueList;typeSelect.onchange=resetDialogueList;
   $('batchDialogues').onclick=openBatchDialogues;
+  $('addPreviewDialogue').onclick=event=>{
+    const current=focusedTrackView();
+    if(current)openPreviewRangeEditor('add',current.key,null,event.currentTarget);
+    else msg('请先打开预览轨，再添加对白','err');
+  };
+  $('saveCurrentPreviewDialogue').onclick=event=>{
+    const current=focusedTrackView();
+    if(current)void savePreview(current.preview,event.currentTarget);
+    else msg('请先打开要保存的预览轨','err');
+  };
   emotionFilter.onchange=resetDialogueList;
   $('dialogVolume').oninput=resetDialogueList;
   $('dialogList').onscroll=()=>{dialogMenu.hidden=true;};
@@ -3037,6 +3144,8 @@ function initApp(){
       ...(it.timing_confirmation?{timing_confirmation:{...it.timing_confirmation}}:{}),
       ...(it.track==='voice'&&it.text_pending===true?{text_pending:true}:{}),
       ...(it.track==='voice'&&it.subtitle_override?{subtitle_override:{...it.subtitle_override}}:{}),
+      ...(it.track==='voice'&&Number.isFinite(it.rms_dbfs)?{rms_dbfs:it.rms_dbfs}:{}),
+      ...(it.track==='voice'&&Number.isFinite(it.peak_dbfs)?{peak_dbfs:it.peak_dbfs}:{}),
       virtual_scene:it.virtual_scene===true,virtual_voice_src:it.virtual_voice_src||'',
       ...(it.scene_split?{scene_split:{...it.scene_split}}:{}),
       scene_alignment:it.sceneAlignment?{original_start:it.sceneAlignment.original_start,original_end:it.sceneAlignment.original_end}:null,
@@ -3121,6 +3230,8 @@ function initApp(){
           ...(c.timing_confirmation?{timing_confirmation:{...c.timing_confirmation}}:{}),
           ...(c.track==='voice'&&c.text_pending===true?{text_pending:true}:{}),
           ...(c.track==='voice'&&c.subtitle_override?{subtitle_override:{...c.subtitle_override}}:{}),
+          ...(c.track==='voice'&&Number.isFinite(c.rms_dbfs)?{rms_dbfs:c.rms_dbfs}:{}),
+          ...(c.track==='voice'&&Number.isFinite(c.peak_dbfs)?{peak_dbfs:c.peak_dbfs}:{}),
           virtual_scene:c.virtual_scene===true,virtual_voice_src:typeof c.virtual_voice_src==='string'?c.virtual_voice_src:'',
           ...(split?{scene_split:{source:split.source,start:split.start,end:split.end}}:{}),
           scene_alignment:alignment?{original_start:alignment.original_start,original_end:alignment.original_end}:null,
@@ -3156,7 +3267,8 @@ function initApp(){
     const location=anchorRect(anchor);
     // Preview annotations are independent of source edits and source versions.
 
-    try{const snapshot=previewSnapshot(g),tracks=savedPreviews.filter(t=>t.id!==g.key);tracks.push(snapshot);
+    try{const snapshot=previewSnapshot(g),exists=savedPreviews.some(t=>t.id===g.key),
+        tracks=exists?savedPreviews.map(t=>t.id===g.key?snapshot:t):[...savedPreviews,snapshot];
       await persistPreviews(tracks);previewHistory.delete(g.key);render();
       msg(MODE==='live'&&!localFramesSelected?'已保存到工作目录 preview_tracks.json':'已保存到当前浏览器；可导出 JSON 放到工作目录','ok');
       if(location)notifyNear(location,'「'+g.name+'」已保存');return true;
@@ -3218,7 +3330,7 @@ function initApp(){
     const open=previewTracks.find(g=>g.key===t.id);if(open){msg('轨道已打开：'+open.name,'ok');return;}
     previewTracks.push({key:t.id,name:t.name,dialogue_hash:t.dialogue_hash||'',savedExpanded:t.expanded,...(t.play_order?{play_order:t.play_order.slice()}:{}),...(t.scoring?{scoring:cloneSceneData(t.scoring)}:{}),...(t.cover?{cover:cloneSceneData(t.cover)}:{})});
     custom[t.id]=t.clips.map(c=>{const {selected:wasSelected,scene_alignment,...clip}=c;
-      const item={...clip,sceneAlignment:scene_alignment||null,uid:'p'+(++puid)};
+      const item={...clip,...(clip.subtitle_override?{subtitle_override:{...clip.subtitle_override}}:{}),sceneAlignment:scene_alignment||null,uid:'p'+(++puid)};
       if(wasSelected)selected.add(item.uid);return item;});
     for(const suffix of t.hidden)hidden.add(t.id+':'+suffix);
 
@@ -3737,6 +3849,231 @@ function initApp(){
     if(waveDrag?.id!==event.pointerId)return;
     waveDrag=null;waveKey='';refreshWaveform();
   };
+  const lineSubtitleDialog=$('lineSubtitleDialog'),lineSubtitleForm=$('lineSubtitleForm');
+  const lineSubtitleFields={font_path:$('lineSubtitleFontPath'),size:$('lineSubtitleSize'),
+    color:$('lineSubtitleColor'),x:$('lineSubtitleX'),y:$('lineSubtitleY')};
+  const lineSubtitleText=$('lineSubtitleText'),lineSubtitleError=$('lineSubtitleError');
+  const lineSubtitleFontFile=$('lineSubtitleFontFile');
+  let lineSubtitleTarget=null;
+  function parseLineSubtitle(values){
+    const style={};
+    for(const [key,label,min,max] of [['size','字号',1,100],['x','水平位置',0,100],['y','垂直位置',0,100]]){
+      const raw=String(values[key]??'').trim();
+      if(!raw)continue;
+      const value=Number(raw);
+      if(!Number.isFinite(value)||value<min||value>max)throw new Error(label+'必须在 '+min+'–'+max+' 之间');
+      style[key]=value;
+    }
+    const color=String(values.color??'').trim();
+    if(color){
+      if(!/^#[0-9a-f]{6}$/i.test(color))throw new Error('颜色格式为 #RRGGBB，例如 #FFD54F');
+      style.color=color.toUpperCase();
+    }
+    const fontPath=String(values.font_path??'').trim();
+    if(fontPath){
+      if(!/^[a-z]:[\\/][^\x00-\x1f]+\.(ttf|otf|ttc)$/i.test(fontPath))throw new Error('请填写剪映所在电脑的绝对字体路径（TTF/OTF/TTC）');
+      style.font_path=fontPath;
+    }
+    return Object.keys(style).length?style:null;
+  }
+  function applyLineSubtitle(key,item,input,style){
+    if(item?.track!=='voice'||!custom[key]?.includes(item))throw new Error('预览对白已变化，请重新打开编辑');
+    const label=input.trim();
+    if(!label||label.length>10000)throw new Error('对白文字不能为空且不能超过 10000 字');
+    const commit=beginPreviewEdit(key);
+    if(!commit)throw new Error('请先处理当前预览操作');
+    const before=item.label;
+    if(before&&typeof item.tip==='string'&&label!==before)item.tip=item.tip.replace(before,()=>label);
+    item.label=label;
+    if(style)item.subtitle_override={...style};else delete item.subtitle_override;
+    commit();
+  }
+  function openLineSubtitleEditor(key,item,anchor){
+    if(item?.track!=='voice'||!custom[key]?.includes(item)||lineSubtitleDialog.open)return;
+    if(savingPreview||previewDrag){msg('请等待当前预览操作完成','err');return;}
+    hideSceneThumb();sceneMenu.hidden=dialogMenu.hidden=true;closePreviewContextMenus();cancelSplit();
+    if(trackPlay.active)stopTrackPlay();else video.pause();
+    lineSubtitleTarget={key,item,location:anchorRect(anchor)};
+    $('lineSubtitleTarget').textContent=fmt(item.start,3)+'–'+fmt(item.end,3)+' · '+(item.player_name||speakerName(item.sub))+' · 仅修改这条预览对白';
+    lineSubtitleText.value=item.label;
+    for(const [field,input] of Object.entries(lineSubtitleFields))input.value=item.subtitle_override?.[field]??'';
+    lineSubtitleFontFile.value='';
+    lineSubtitleError.hidden=true;
+    showAnchoredDialog(lineSubtitleDialog,lineSubtitleTarget.location);
+  }
+  $('cancelLineSubtitle').onclick=()=>lineSubtitleDialog.close('cancel');
+  $('clearLineSubtitleFont').onclick=()=>{lineSubtitleFontFile.value='';lineSubtitleError.hidden=true;};
+  $('resetLineSubtitle').onclick=()=>{
+    for(const input of Object.values(lineSubtitleFields))input.value='';
+    lineSubtitleFontFile.value='';lineSubtitleError.hidden=true;
+  };
+  lineSubtitleDialog.onclose=()=>{if(!lineSubtitleDialog.open)lineSubtitleTarget=null;};
+  lineSubtitleForm.onsubmit=async event=>{
+    event.preventDefault();
+    const target=lineSubtitleTarget;if(!target)return;
+    const {key,item,location}=target,view=previewTracks.find(track=>track.key===key);
+    if(!view)return;
+    lineSubtitleError.hidden=true;
+    const selectedFont=lineSubtitleFontFile.files[0],buttons=[...lineSubtitleForm.querySelectorAll('button[type=submit]')];
+    try{
+      const style=parseLineSubtitle(Object.fromEntries(Object.entries(lineSubtitleFields).map(([key,input])=>[key,input.value])));
+      let face=null;
+      if(selectedFont){
+        if(!style?.font_path)throw new Error('选取浏览器预览字体时，也请填写导出用字体路径');
+        if(selectedFont.size>32*1024*1024)throw new Error('预览字体文件不能超过 32 MB');
+        if(typeof FontFace!=='function'||!document.fonts)throw new Error('当前浏览器不支持加载预览字体');
+        buttons.forEach(b=>b.disabled=true);
+        face=await new FontFace('TimelineSubtitle'+(++loadedFontSerial),await selectedFont.arrayBuffer()).load();
+        if(lineSubtitleTarget!==target||!lineSubtitleDialog.open||my!==GEN)return;
+      }
+      applyLineSubtitle(key,item,lineSubtitleText.value,style);
+      if(face){
+        const previous=lineSubtitleFonts.get(style.font_path);
+        if(previous)document.fonts.delete(previous);
+        document.fonts.add(face);lineSubtitleFonts.set(style.font_path,face);
+      }
+      lineSubtitleDialog.close('apply');
+      subtitleToggle.checked=true;
+      if(focusedTrackView()?.key===key){
+        let ranges=previewVoicePlayback(item);
+        if(!ranges.length&&compactPreview){setCompactPreview(false);ranges=previewVoicePlayback(item);}
+        const range=ranges[0];
+        if(range)gotoTime(range.start+Math.min(.04,(range.end-range.start)/2));
+      }
+      renderDialogues();
+      if(event.submitter?.value==='save')await savePreview(view,location);
+      else msg('已应用到当前预览；保存预览文件后生效，导出时才写入剪映草稿','ok');
+    }catch(error){lineSubtitleError.textContent=error.message;lineSubtitleError.hidden=false;}
+    finally{buttons.forEach(b=>b.disabled=false);}
+  };
+
+  const previewRangeDialog=$('previewRangeDialog'),previewRangeForm=$('previewRangeForm');
+  let previewRangeTarget=null;
+  function previewRangeBounds(key,item){
+    const voice=item.track==='voice',review=voice&&previewNeedsTimingReview(item);
+    const split=item.scene_split,source=segMap[split?.source||item.src];
+    const sourceSpeech=/^sp\d+$/.test(item.src)?savedSpeechDocument.speech[Number(item.src.slice(2))]:null;
+    const reviewRange=review?(item.timing?.review_range??sourceSpeech?.timing?.review_range):null;
+    let min=voice&&!review?0:(source?.start??item.start);
+    let max=voice&&!review?DUR:(source?.end??item.end);
+    if(reviewRange?.length===2){min=Math.min(min,reviewRange[0]);max=Math.max(max,reviewRange[1]);}
+    if(split){
+      min=Math.min(min,split.start);max=Math.max(max,split.end);
+      for(const neighbor of custom[key]){
+        if(neighbor===item||neighbor.track!=='scenes')continue;
+        if(neighbor.start<item.start)min=Math.max(min,Math.min(item.start,neighbor.end));
+        if(neighbor.end>item.end)max=Math.min(max,Math.max(item.end,neighbor.start));
+      }
+    }
+    return [Math.max(0,Math.min(min,item.start)),Math.min(DUR,Math.max(max,item.end))];
+  }
+  function trimPreviewRange(key,item,start,end){
+    if(!custom[key]?.includes(item))throw new Error('预览片段已变化，请重新选择');
+    const [min,max]=previewRangeBounds(key,item);
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start<min-.0005||end>max+.0005)
+      throw new Error('区间须位于 '+min.toFixed(3)+'–'+max.toFixed(3)+' 秒内');
+    start=Math.max(start,min);end=Math.min(end,max);
+    if(end<=start)throw new Error('终点必须在起点之后');
+    const commit=beginPreviewEdit(key);if(!commit)return false;
+    if(start!==item.start||end!==item.end){
+      item.start=start;item.end=end;delete item.timing_confirmation;delete item.sceneAlignment;
+      if(item.scene_split){
+        item.scene_split={...item.scene_split,start:Math.min(start,item.scene_split.start),end:Math.max(end,item.scene_split.end)};
+      }
+      if(item.track==='voice')for(const clip of custom[key]){
+        if(clip.virtual_scene&&!clip.scene_split&&clip.virtual_voice_src===item.src){
+          clip.start=start;clip.end=end;
+        }
+      }
+    }
+    commit();return true;
+  }
+  function splitPreviewVoiceAt(key,item,time){
+    const clips=custom[key],index=clips?.indexOf(item)??-1;
+    if(index<0||item.track!=='voice')throw new Error('预览对白已变化，请重新选择');
+    if(!Number.isFinite(time)||time-item.start<.001-1e-9||item.end-time<.001-1e-9)
+      throw new Error('分割点须位于片段内部，两侧各至少保留 1 毫秒');
+    const commit=beginPreviewEdit(key);if(!commit)return false;
+    const source=/^sp\d+$/.test(item.src)?savedSpeechDocument.speech[Number(item.src.slice(2))]:null;
+    const confirmed=timingConfirmed(item);
+    const right={...cloneSceneData(item),src:'preview-voice:'+crypto.randomUUID(),uid:'p'+(++puid),start:time};
+    if(source?.timing&&(!right.timing||needsTimingReview(source)))right.timing=cloneSceneData(source.timing);
+    if(source&&source.start<=item.start&&source.end>=item.end)
+      for(const field of ['rms_dbfs','peak_dbfs'])if(Number.isFinite(source[field]))right[field]??=source[field];
+    item.end=time;
+    for(const piece of [item,right]){
+      if(confirmed)recordPreviewVoiceTiming(piece);else delete piece.timing_confirmation;
+    }
+    clips.splice(index+1,0,right);
+    if(selected.has(item.uid))selected.add(right.uid);
+    for(const linked of clips.filter(clip=>clip.virtual_scene&&clip.virtual_voice_src===item.src)){
+      if(linked.start>=time)linked.virtual_voice_src=right.src;
+      else if(linked.end>time){
+        const [,after]=replacePreviewScene(key,linked,[[linked.start,time],[time,linked.end]]);
+        after.virtual_voice_src=right.src;
+      }
+    }
+    commit();return true;
+  }
+  function createPreviewVoice(key,start,end,input,sub='player'){
+    const clips=custom[key],label=input.trim();
+    if(!clips)throw new Error('预览轨已关闭，请重新选择');
+    if(!label||label.length>10000)throw new Error('对白文字不能为空且不能超过 10000 字');
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||start>=end||end>DUR)
+      throw new Error('对白区间须位于原片范围内，且终点在起点之后');
+    const commit=beginPreviewEdit(key);if(!commit)return false;
+    clips.push({uid:'p'+(++puid),src:'preview-voice:'+crypto.randomUUID(),track:'voice',sub,
+      start,end,label,color:speakerColor(sub),tip:'手动添加的预览对白：'+label,
+      player_id:null,player_name:'',player_color:'',emotion:null});
+    hidden.delete(key+':voice:'+sub);
+    trackViewTypes?.add('voice');trackViewCategories?.add('voice:'+sub);
+    commit();return true;
+  }
+  function openPreviewRangeFromMenu(kind,event){
+    const target=associationTarget,location=anchorRect(event.currentTarget);
+    associationTarget=null;closePreviewContextMenus();
+    if(target?.item)openPreviewRangeEditor(kind,target.key,target.item,location,target.voiceLane);
+  }
+  function openPreviewRangeEditor(kind,key,item,anchor,voiceLane=null){
+    if(previewRangeDialog.open||!custom[key]||(item&&!custom[key].includes(item)))return;
+    if(savingPreview||previewDrag){msg('请等待当前预览操作完成','err');return;}
+    dialogMenu.hidden=true;sceneMenu.hidden=true;closePreviewContextMenus();cancelSplit();
+    if(trackPlay.active)stopTrackPlay();else video.pause();
+    let start=item?.start??Math.min(voiceLane?.time??curT,Math.max(0,DUR-.001)),end=item?.end??Math.min(DUR,start+1);
+    if(kind==='split'){
+      const point=voiceLane?.time??curT;
+      start=point>start+.001&&point<end-.001?point:(start+end)/2;
+    }
+    const titles={split:'分割预览对白',trim:'裁剪预览片段',add:'添加预览对白'};
+    $('previewRangeTitle').textContent=titles[kind];
+    $('previewRangeStartLabel').firstChild.textContent=kind==='split'?'分割点（原片秒数） ':'原片起点（秒） ';
+    $('previewRangeStart').value=start.toFixed(3);
+    $('previewRangeEnd').value=end.toFixed(3);
+    $('previewRangeEnd').disabled=$('previewRangeEndLabel').hidden=kind==='split';
+    $('previewRangeText').required=kind==='add';
+    $('previewRangeText').value='';
+    $('previewRangeTextLabel').hidden=kind!=='add';
+    $('previewRangeError').hidden=true;
+    previewRangeTarget={kind,key,item,voiceLane};
+    showAnchoredDialog(previewRangeDialog,anchor);
+  }
+  $('cancelPreviewRange').onclick=()=>previewRangeDialog.close('cancel');
+  previewRangeDialog.onclose=()=>{if(!previewRangeDialog.open)previewRangeTarget=null;};
+  previewRangeForm.onsubmit=event=>{
+    event.preventDefault();
+    if(!previewRangeTarget)return;
+    const {kind,key,item,voiceLane}=previewRangeTarget,start=$('previewRangeStart').valueAsNumber,end=$('previewRangeEnd').valueAsNumber;
+    try{
+      const edited=kind==='split'?splitPreviewVoiceAt(key,item,start):
+        kind==='trim'?trimPreviewRange(key,item,start,end):createPreviewVoice(key,start,end,$('previewRangeText').value,voiceLane?.sub);
+      if(!edited)return;
+      previewRangeDialog.close('apply');renderDialogues();
+      msg('已修改当前预览；可撤销，保存后写入预览文件','ok');
+    }catch(error){
+      $('previewRangeError').textContent=error.message;$('previewRangeError').hidden=false;
+    }
+  };
+
   function hasPreviewScenes(key){
     return !!custom[key]?.some(clip=>clip.track==='scenes'&&clip.end>clip.start);
   }
@@ -3759,7 +4096,8 @@ function initApp(){
     const key=body.dataset.custom;
     const selection=key&&event.target===body?selectedPreviewClips(key):[];
     const time=(event.clientX-body.getBoundingClientRect().left)/pps;
-    if(selection.length&&time>=Math.min(...selection.map(clip=>displayTime(clip.start)))&&
+    if((key&&event.target===body&&Object.hasOwn(body.dataset,'previewVoice'))||
+       selection.length&&time>=Math.min(...selection.map(clip=>displayTime(clip.start)))&&
        time<=Math.max(...selection.map(clip=>displayTime(clip.end)))){
       openPreviewMenu(null,key,event);
     }else if(body.parentElement.id==='ruler'||event.target===body)
@@ -3837,7 +4175,7 @@ function initApp(){
       const groups=Object.entries(PREVIEW_SRC).filter(([type])=>trackViewTypes===null||trackViewTypes.has(type))
         .map(([type,meta])=>({key:key+':'+type,name:meta.name,meta,
           items:items.filter(item=>item.track===type)}))
-        .filter(group=>group.items.length);
+        .filter(group=>group.items.length||group.key===key+':voice');
       return {key,name:'暂无可见片段',preview,groups,items:groups.flatMap(group=>group.items)};
     }
     return null;
@@ -4023,6 +4361,10 @@ function initApp(){
       label.appendChild(top);
       const body=view.preview?previewLaneBody(view.key):el('div','body');
       body.title='拖动空白处框选片段，Alt + 拖动空白处平移时间轴，单击定位';
+      if(view.preview&&group.key===view.key+':voice'){
+        body.dataset.previewVoice=child?(items[0]?.sub||'player'):'player';
+        body.title+='，右键添加预览对白';
+      }
       if(!view.preview){
         body.dataset.track=group.key;
         body.onclick=event=>{if(event.target===body)seekPreviewLane(body,event.clientX);};
@@ -4213,7 +4555,14 @@ function initApp(){
     if(chip&&s.track==='scenes'&&s.sceneAlignment)e.title+='\n蓝色虚线为向外补齐，红色虚线为向内收齐';
     const syncedVoice=chip&&s.track==='voice'&&part?.shift!==undefined;
     if(syncedVoice)e.title+='\n播放起止：'+fmt(part.left,3)+'–'+fmt(part.right,3);
-    if(chip&&s.track==='voice')e.title+='\n对白原片起止：'+fmt(s.start,3)+'–'+fmt(s.end,3);
+    if(chip&&s.track==='voice'){
+      e.title+='\n对白原片起止：'+fmt(s.start,3)+'–'+fmt(s.end,3)+'\n双击编辑文字与样式';
+      if(s.subtitle_override&&Object.keys(s.subtitle_override).length)e.classList.add('styledSubtitle');
+      e.ondblclick=ev=>{
+        if(ev.target.closest('.del,.hdl')||splitTarget)return;
+        ev.preventDefault();ev.stopPropagation();openLineSubtitleEditor(trackKey,s,e);
+      };
+    }
     if(s.track==='voice')e.title+='\n玩家：'+(s.player_name||'未分配')+' · 表情：'+(EMOTIONS[s.emotion||'playing']?.label||'游玩');
     if(selected.has(sid))e.classList.add('sel');
     const playing=trackPlay.segs[trackPlay.idx];
@@ -4223,7 +4572,7 @@ function initApp(){
       const badge=el('span','associationHint');badge.textContent=associationHints.get(sid);e.appendChild(badge);}
     if(chip){
       const label=s.scene_split?'P-'+s.src.slice('preview-split:'.length):s.label.slice(0,24);
-      e.appendChild(el('span','txt',label));
+      const text=el('span','txt');text.textContent=label;e.appendChild(text);
       if(resizable){
         if(!syncedVoice||Math.abs(part.start-part.shift-s.start)<1e-6){
           const hl=el('div','hdl l');hl.title='拖拽调整起点';
@@ -4571,6 +4920,9 @@ function initApp(){
   }
   window.disposeTimelinePlayback=()=>{
     ++playRun;clearPlaybackTimers();trackPlay.active=false;video.pause();$('audioAlt').pause();
+    lineSubtitleDialog.close();previewRangeDialog.close();
+    for(const face of lineSubtitleFonts.values())document.fonts.delete(face);
+    styledLayer.replaceChildren();styledLayer.hidden=true;
   };
   function finishTrackPlay(end){
     const mode=trackPlay.mode,name=laneNameOf(trackPlay.k);
@@ -4947,7 +5299,7 @@ function initApp(){
     if((!rulerSelection&&!selected.size)||(suppressSelectionClick&&event.detail))return;
     const target=event.target;
     if(!(target instanceof Element)||target.closest(
-      '#fit,#playSel,#clearSel,#stopPlayback,#trackViewBar,#trackViewPanels,#dialogToggle,.savedHead,.laneops .play,.trackStop,.trackGroupToggle,.previewUndo,#savedTracks button,#previewMenu,#sceneAlignmentOptions,dialog,'+
+      '#fit,#playSel,#clearSel,#stopPlayback,#trackViewBar,#trackViewPanels,#dialogToggle,#addPreviewDialogue,#saveCurrentPreviewDialogue,.savedHead,.laneops .play,.trackStop,.trackGroupToggle,.previewUndo,#savedTracks button,#previewMenu,#sceneAlignmentOptions,dialog,'+
       '#audioOffsetEditor,#audioOffsetMenu,#audioChoice,#eventScoreOverlay,#videoResize,.audioOffsetPoint'))return;
     const clip=target.closest('.seg,.chip');
     if(clip&&(clip.classList.contains('sel')||event.ctrlKey||event.metaKey||event.shiftKey))return;
@@ -5089,8 +5441,9 @@ function bindVideoResize(){
   function fitExpressionLayer(){
     const {videoWidth,videoHeight,clientWidth,clientHeight}=video;
     const fit=videoWidth&&videoHeight?Math.min(clientWidth/videoWidth,clientHeight/videoHeight):0;
-    expressionLayer.style.width=videoWidth*fit+'px';
-    expressionLayer.style.height=videoHeight*fit+'px';
+    for(const layer of [expressionLayer,$('previewStyledSubtitles')]){
+      layer.style.width=videoWidth*fit+'px';layer.style.height=videoHeight*fit+'px';
+    }
   }
   const videoResizeObserver=new ResizeObserver(fitExpressionLayer);
   videoResizeObserver.observe(video);
