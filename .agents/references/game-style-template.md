@@ -1,6 +1,6 @@
 # 游戏剪辑预设与内容卡维护模板
 
-这是结构说明，不是第二套剪辑规则。[游戏风格索引](game-editing-styles.md)、[游戏共同要求](game-highlight-editing.md)、[Boss 专项](game-highlight-boss-battle.md)及[预览技能](../skills/preview-file-editor/SKILL.md)仍是原规则来源。整理规则本身不运行剪辑。
+这是结构说明，不是第二套剪辑规则。[游戏风格索引](game-editing-styles.md)、[游戏共同要求](game-highlight-editing.md)、[Boss 专项](game-highlight-boss-battle.md)及[预览技能](../skills/preview-file-editor/SKILL.md)仍是原规则来源。整理规则本身不运行剪辑。跨游戏、Vlog 或其他素材复用组织方式时，从[通用剪辑架构](editing-architecture.md)选择通用预设，再接对应素材的规则。
 
 ## 要新增什么，改哪里
 
