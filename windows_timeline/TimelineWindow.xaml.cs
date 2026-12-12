@@ -96,6 +96,7 @@ public partial class TimelineWindow : Window
                 AddToPreview([row], target: target);
         };
         Chart.ContextClip += OpenTimelineContext;
+        Chart.EditDialogueSubtitle += EditLineSubtitle;
         Chart.EditOffsetPoint += OpenOffsetEditor;
         Chart.VerticalPan += offset => TimelineScroll.ScrollToVerticalOffset(Math.Clamp(offset, 0, TimelineScroll.ScrollableHeight));
         Chart.LanePlaybackRequested += PlayLane;

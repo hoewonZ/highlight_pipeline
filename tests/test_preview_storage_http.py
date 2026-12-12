@@ -38,7 +38,7 @@ class PreviewStorageHttpTests(unittest.TestCase):
                 clips = loaded['tracks'][0]['clips']
                 clips.extend([
                     {'src': 'sp0', 'track': 'voice', 'sub': 'player', 'start': 5, 'end': 6,
-                     'label': '手动加入的对白'},
+                     'label': '手动加入的对白', 'subtitle_override': {'size': 19, 'color': '#33CCFF', 'x': 35, 'y': 80}},
                     {'src': 'virtual-scene:test', 'track': 'scenes', 'sub': 'dialogue',
                      'start': 5, 'end': 6, 'virtual_scene': True, 'virtual_voice_src': 'sp0'},
                     {'src': 'zn0', 'track': 'zones', 'sub': 'ambience', 'start': 4, 'end': 7}])

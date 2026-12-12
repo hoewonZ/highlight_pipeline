@@ -159,50 +159,11 @@ public partial class TimelineWindow
                 text = (TextBlock)element;
         }
         LocateCard(row);
-        if (e.ClickCount == 2 && row.IsPreview && !busy && text?.Parent is Grid grid &&
-            grid.Children.OfType<TextBox>().FirstOrDefault() is { } editor)
+        if (e.ClickCount == 2 && row.IsPreview && !busy && text != null)
         {
-            editor.Text = row.Label;
-            editor.Tag = row;
-            editor.Visibility = Visibility.Visible;
-            text.Visibility = Visibility.Collapsed;
-            editor.Focus();
-            editor.SelectAll();
             e.Handled = true;
+            EditLineSubtitle(row);
         }
-    }
-
-    private void FinishDialogueCardEdit(object sender, KeyEventArgs e)
-    {
-        if (sender is TextBox editor && e.Key is Key.Enter or Key.Escape)
-        {
-            CompleteCardEdit(editor, e.Key == Key.Enter);
-            e.Handled = true;
-        }
-    }
-
-    private void LeaveDialogueCardEdit(object sender, KeyboardFocusChangedEventArgs e)
-    {
-        if (sender is TextBox editor)
-            CompleteCardEdit(editor, true);
-    }
-
-    private void CompleteCardEdit(TextBox editor, bool commit)
-    {
-        if (editor.Tag is not TimelineRow row || editor.Parent is not Grid grid)
-            return;
-        editor.Tag = null;
-        editor.Visibility = Visibility.Collapsed;
-        foreach (var text in grid.Children.OfType<TextBlock>())
-            text.Visibility = Visibility.Visible;
-        if (!commit || busy || CurrentPreview == null || !CurrentPreview.Objects("clips").Any(clip => ReferenceEquals(clip, row.Data)))
-            return;
-        try
-        {
-            if (StorePreviewDialogueText(row, editor.Text.Trim()))
-                RefreshRows();
-        }
-        catch (InvalidOperationException error) { Status.Text = error.Message; }
     }
 
     private void ChooseDialogueForMenu(object sender, MouseButtonEventArgs e)

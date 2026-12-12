@@ -188,9 +188,10 @@
                         <Grid x:Name="VideoOverlay" IsHitTestVisible="False" SizeChanged="ResizeOverlay">
                             <Image x:Name="LeftExpression" HorizontalAlignment="Left" VerticalAlignment="Bottom" Stretch="Uniform"/>
                             <Image x:Name="RightExpression" HorizontalAlignment="Right" VerticalAlignment="Bottom" Stretch="Uniform"/>
+                            <Canvas x:Name="LineSubtitleOverlay" ClipToBounds="True"/>
                             <Border x:Name="SubtitleBackground" Background="#BE17191F" CornerRadius="4"
                                     HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,57"
-                                    Padding="10,4" Visibility="Collapsed">
+                                    Padding="10,4" Visibility="Collapsed" SizeChanged="ResizeDefaultSubtitle">
                                 <TextBlock x:Name="SubtitleText" Foreground="White" FontWeight="SemiBold" FontSize="15"
                                            TextWrapping="Wrap" TextAlignment="Center"/>
                             </Border>
@@ -467,13 +468,23 @@
                                                 <TextBlock Text="{Binding DialogueRole}" Foreground="{Binding Ink}" FontWeight="SemiBold"/>
                                             </Border>
                                             <Button Padding="3,0" MinHeight="20" Margin="0,0,7,0" Content="{Binding DialogueTime}" Click="LocateDialogueCard" ToolTip="定位到此句"/>
+                                            <Button Content="样式…" Click="EditCardSubtitle" Margin="0,0,7,0" Padding="3,0" MinHeight="20">
+                                                <Button.Style>
+                                                    <Style TargetType="Button">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsPreview}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
                                             <TextBlock Text="{Binding DialogueNotice}" Foreground="#974B16" VerticalAlignment="Center"/>
                                         </WrapPanel>
                                         <Grid Margin="0,4,0,4">
                                             <TextBlock Text="{Binding Label}" TextWrapping="Wrap" FontSize="14"
-                                                       ToolTip="单击定位，预览对白可双击编辑"/>
-                                            <TextBox Visibility="Collapsed" TextWrapping="Wrap" FontSize="14" MaxLength="10000"
-                                                     PreviewKeyDown="FinishDialogueCardEdit" LostKeyboardFocus="LeaveDialogueCardEdit"/>
+                                                       ToolTip="单击定位，双击编辑预览对白的文字与样式"/>
                                         </Grid>
                                         <WrapPanel>
                                             <ItemsControl ItemsSource="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}">

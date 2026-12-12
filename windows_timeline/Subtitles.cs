@@ -3,14 +3,18 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
+using System.Windows.Media;
 
 namespace WindowsTimeline;
 
 public partial class TimelineWindow
 {
-    private sealed record SubtitleCue(double Start, double End, string Text, string Player, string Emotion, int Side);
+    private sealed record SubtitleCue(double Start, double End, string Text, string Player, string Emotion, int Side, JsonObject? Style);
 
     private SubtitleCue[] subtitleCues = [];
+    private SubtitleCue[] styledCuesOnScreen = [];
+    private readonly Dictionary<string, FontFamily?> lineSubtitleFonts = new(StringComparer.OrdinalIgnoreCase);
+    private Rect subtitlePicture = Rect.Empty;
     private readonly Dictionary<(string Player, string Emotion), Task<BitmapSource?>> expressions = new();
     private readonly (string Player, string Emotion)[] requestedExpression = [("", ""), ("", "")];
 
@@ -23,12 +27,14 @@ public partial class TimelineWindow
         var players = clips.Select(Speaker).Where(name => name != "").Distinct().Order(StringComparer.Ordinal)
             .Select((name, index) => (name, Side: index % 2)).ToDictionary(item => item.name, item => item.Side);
         subtitleCues = clips.Select(clip => new SubtitleCue(clip.Num("start"), clip.Num("end"), clip.Str("label"),
-            clip.Str("player_name"), clip.Str("emotion", "playing"), players.GetValueOrDefault(Speaker(clip), -1)))
+            clip.Str("player_name"), clip.Str("emotion", "playing"), players.GetValueOrDefault(Speaker(clip), -1),
+            clip[LineSubtitleKey] as JsonObject))
             .OrderBy(cue => cue.Start).ToArray();
         RenderSubtitles();
     }
 
     private void ChangeSubtitles(object sender, RoutedEventArgs e) => RenderSubtitles();
+    private void ResizeDefaultSubtitle(object sender, SizeChangedEventArgs e) => LayoutStyledSubtitles();
 
     private void ResizeOverlay(object sender, RoutedEventArgs e)
     {
@@ -40,6 +46,10 @@ public partial class TimelineWindow
         double scale = Math.Min(width / Video.NaturalVideoWidth, height / Video.NaturalVideoHeight);
         double pictureWidth = Video.NaturalVideoWidth * scale, pictureHeight = Video.NaturalVideoHeight * scale;
         double horizontal = (width - pictureWidth) / 2, vertical = (height - pictureHeight) / 2;
+        subtitlePicture = new Rect(horizontal, vertical, pictureWidth, pictureHeight);
+        if (LineSubtitleOverlay != null)
+            LineSubtitleOverlay.Clip = new RectangleGeometry(subtitlePicture);
+        LayoutStyledSubtitles();
         var layout = globalPlayers["preview_expression_layout"];
         Place(LeftExpression, layout?["left"], true);
         Place(RightExpression, layout?["right"], false);
@@ -72,17 +82,89 @@ public partial class TimelineWindow
         double audioTime = cursor - (audioReady ? PlaybackOffset(cursor) : 0);
         var active = Subtitles.IsChecked == true && mediaReady
             ? subtitleCues.TakeWhile(cue => cue.Start <= audioTime).Where(cue => cue.End > audioTime).ToArray() : [];
-        string text = string.Join("\n", active.Select(cue => cue.Text));
+        string text = string.Join("\n", active.Where(cue => cue.Style is not { Count: > 0 }).Select(cue => cue.Text));
         if (SubtitleText.Text != text)
             SubtitleText.Text = text;
         SubtitleBackground.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateStyledSubtitles(active.Where(cue => cue.Style is { Count: > 0 }).ToArray());
         SetExpression(0, LeftExpression, active.LastOrDefault(cue => cue.Side == 0));
         SetExpression(1, RightExpression, active.LastOrDefault(cue => cue.Side == 1));
+    }
+
+    private void UpdateStyledSubtitles(SubtitleCue[] active)
+    {
+        if (LineSubtitleOverlay == null || styledCuesOnScreen.SequenceEqual(active))
+            return;
+        styledCuesOnScreen = active;
+        LineSubtitleOverlay.Children.Clear();
+        foreach (var cue in active)
+        {
+            var style = cue.Style!;
+            var text = new TextBlock
+            {
+                Text = cue.Text, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White,
+                TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap
+            };
+            if (style.Str("color") is { Length: 7 } hex)
+            {
+                try
+                {
+                    if (ColorConverter.ConvertFromString(hex) is Color color)
+                        text.Foreground = new SolidColorBrush(color);
+                }
+                catch (FormatException) { }
+            }
+            string path = style.Str("font_path");
+            if (path.Length > 0)
+            {
+                if (!lineSubtitleFonts.TryGetValue(path, out var family))
+                    lineSubtitleFonts[path] = family = ReadSubtitleFont(path);
+                if (family != null)
+                    text.FontFamily = family;
+            }
+            LineSubtitleOverlay.Children.Add(new Border
+            {
+                Child = text, Padding = new Thickness(6, 2, 6, 2), CornerRadius = new CornerRadius(4),
+                Background = new SolidColorBrush(Color.FromArgb(190, 23, 25, 31))
+            });
+        }
+        LayoutStyledSubtitles();
+    }
+
+    private void LayoutStyledSubtitles()
+    {
+        if (LineSubtitleOverlay == null || subtitlePicture.IsEmpty || Video.NaturalVideoHeight <= 0)
+            return;
+        var picture = subtitlePicture;
+        double stacked = SubtitleBackground.Visibility == Visibility.Visible
+            ? SubtitleBackground.ActualHeight + 3 : 0;
+        for (int i = styledCuesOnScreen.Length - 1; i >= 0; --i)
+        {
+            var style = styledCuesOnScreen[i].Style!;
+            var border = (Border)LineSubtitleOverlay.Children[i];
+            var text = (TextBlock)border.Child;
+            text.FontSize = style["size"] == null ? 15 :
+                Math.Max(1, 6 * style.Num("size", 15) * .5563504229830236 * picture.Height / Video.NaturalVideoHeight);
+            border.MaxWidth = Math.Max(1, picture.Width * .8);
+            border.Measure(new Size(border.MaxWidth, double.PositiveInfinity));
+            var desired = border.DesiredSize;
+            double x = picture.Left + picture.Width * Math.Clamp(style.Num("x", 50), 0, 100) / 100;
+            double y = style["y"] != null
+                ? picture.Top + picture.Height * Math.Clamp(style.Num("y", 86), 0, 100) / 100 - desired.Height / 2
+                : Math.Min(picture.Bottom - 15, LineSubtitleOverlay.ActualHeight - 57) - desired.Height - stacked;
+            if (style["y"] == null)
+                stacked += desired.Height + 3;
+            Canvas.SetLeft(border, x - desired.Width / 2);
+            Canvas.SetTop(border, y);
+        }
     }
 
     private void ResetExpressions()
     {
         subtitleCues = [];
+        UpdateStyledSubtitles([]);
+        subtitlePicture = Rect.Empty;
+        lineSubtitleFonts.Clear();
         expressions.Clear();
         requestedExpression[0] = requestedExpression[1] = ("", "");
         LeftExpression.Source = RightExpression.Source = null;

@@ -86,6 +86,7 @@ public sealed class TimelineSurface : FrameworkElement
     internal event Action<TimelineRow[], bool, Point>? SelectRegion;
     internal event Action<TimelineRow, Point>? ToggleRow;
     internal event Action<TimelineRow>? ActivateClip;
+    internal event Action<TimelineRow>? EditDialogueSubtitle;
     internal event Action<Point?>? FitAnchorChanged;
     internal event Action<TimelineRow, bool, double>? MoveEdge;
     internal event Action<TimelineRow, double>? MoveDialogue;
@@ -937,6 +938,8 @@ public sealed class TimelineSurface : FrameworkElement
                 Text(drawing, $"{row.End - row.Start:0.###} 秒", labelX, labelY + 16, row.Ink);
             drawing.Pop();
         }
+        if (row.HasSubtitleOverride && rect.Width >= 12 && rect.Height >= 8)
+            drawing.DrawEllipse(Brushes.Gold, null, new Point(rect.Right - 6, rect.Top + 4), 2, 2);
         var grip = new Pen(Brushes.White, 1.7);
         double inset = Math.Clamp(rect.Width / 5, 1, 4);
         if (rect.Height >= 8)
@@ -1037,6 +1040,13 @@ public sealed class TimelineSurface : FrameworkElement
                 ConfirmSplit();
             }
             e.Handled = true;
+            return;
+        }
+        if (e.ClickCount == 2 && Keyboard.Modifiers == ModifierKeys.None && !OnRuler(point) &&
+            HitClip(point)?.Row is { IsPreview: true, IsDialogue: true } dialogue)
+        {
+            e.Handled = true;
+            EditDialogueSubtitle?.Invoke(dialogue);
             return;
         }
         var marker = offsetHits.FirstOrDefault(item => item.Bounds.Contains(point));

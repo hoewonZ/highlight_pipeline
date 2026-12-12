@@ -23,6 +23,7 @@ from sys import byteorder
 from pipeline.common import read_json
 from pipeline.audio_sync import validate_audio_sync_points, validate_audio_sync_ranges
 from pipeline.resource_locks import resource_lock
+from pipeline.subtitle_override import validate_subtitle_override
 
 
 def audio_waveform(path, start, end):
@@ -105,6 +106,7 @@ def validate_preview_tracks(data, speech=None):
                 raise ValueError('片段来源轨道无效')
             if not isinstance(clip.get('src'), str) or not isinstance(clip.get('sub'), str):
                 raise ValueError('片段来源或分类无效')
+            validate_subtitle_override(clip)
             player_id = clip.get('player_id')
             if player_id is not None and not (isinstance(player_id, str) or (type(player_id) is int and 0 < player_id <= 9007199254740991)):
                 raise ValueError('片段玩家编号无效')

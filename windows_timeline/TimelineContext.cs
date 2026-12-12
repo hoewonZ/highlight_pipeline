@@ -108,7 +108,10 @@ public partial class TimelineWindow
         if (row.Kind == "scenes")
             AddSplitCommands(menu, row, time);
         if (row.IsDialogue)
+        {
+            AddContext(menu, "单句字幕样式…", () => EditLineSubtitle(row));
             AddDialogueSplitCommand(menu, row, time);
+        }
         if (row.Kind is "scenes" or "voice")
             AddContext(menu, "输入裁剪区间…", () => EditRange(row));
         AddContext(menu, "仅移除当前片段", () => RemoveClips([row], false));
@@ -167,6 +170,7 @@ public partial class TimelineWindow
     {
         if (row.IsPreview)
         {
+            AddContext(menu, "单句字幕样式…", () => EditLineSubtitle(row));
             AddDialogueSplitCommand(menu, row);
             if (RequiresTimingReview(row.Data))
                 AddContext(menu, "试听后确认当前对白时间", () => ConfirmTiming(row));

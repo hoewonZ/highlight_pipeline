@@ -124,10 +124,12 @@ internal sealed class TimelineRow(string id, string kind, string category, strin
         _ => category.Length == 0 ? "其他" : $"其他（{category}）"
     };
     public string DialogueRole => AssignedPlayerName is { Length: > 0 } name ? name : SpeakerLabel(Category);
-    public string TimelineLabel => IsDialogue ? $"{DialogueRole} · {Label}" : Label;
+    public bool HasSubtitleOverride => IsPreview && IsDialogue && Data[TimelineWindow.LineSubtitleKey] is JsonObject { Count: > 0 };
+    public string TimelineLabel => IsDialogue ? $"{(HasSubtitleOverride ? "样式 · " : "")}{DialogueRole} · {Label}" : Label;
     public string DialogueTime => $"{StartText} – {EndText}";
     public string DialogueNotice => string.Join(" · ", new[]
     {
+        HasSubtitleOverride ? "已设样式" : "",
         Data.Flag("text_pending") ? "文本待定" : "",
         Data["timing"].Str("status") == "review" && Data["timing_confirmation"] == null ? "时间待复核" : "",
         !IsPreview && Category.StartsWith("player", StringComparison.Ordinal) && Data["rms_dbfs"] != null

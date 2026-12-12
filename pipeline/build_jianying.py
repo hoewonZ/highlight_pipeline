@@ -573,6 +573,44 @@ def configure_subtitle_material(material: dict, style: dict, position: dict | No
             material['font_path'] = str(style['font_path'])
 
 
+def apply_line_subtitle_override(material, rich, line_position, template_clip, override):
+    """Overlay only explicit properties after the normal template/person style."""
+    if not override:
+        return line_position
+    slot = rich['styles'][0]
+    if 'font_path' in override:
+        path = override['font_path']
+        slot['font'] = {'id': '', 'path': path}
+        if 'font_path' in material:
+            material['font_path'] = path
+    if 'size' in override:
+        size = override['size']
+        slot['size'] = size
+        if 'font_size' in material:
+            material['font_size'] = size
+        if 'text_size' in material:
+            material['text_size'] = round(size * 6)
+    if 'color' in override:
+        # A preset flower effect can override the fill. Explicit colour on
+        # this line wins; the speaker's preset on other lines is untouched.
+        slot.pop('effectStyle', None)
+        fill = slot.setdefault('fill', {'alpha': 1.0, 'content': {}})
+        solid = fill.setdefault('content', {}).setdefault('solid', {})
+        solid.setdefault('alpha', 1.0)
+        solid['color'] = _normalize_color(override['color'])
+        material['text_color'] = override['color'].lower()
+        material['use_effect_default_color'] = False
+    if 'x' not in override and 'y' not in override:
+        return line_position
+    position = deepcopy(line_position or {})
+    transform = position.setdefault('transform', deepcopy(template_clip.get('transform') or {}))
+    if 'x' in override:
+        transform['x'] = override['x'] / 50 - 1
+    if 'y' in override:
+        transform['y'] = 1 - override['y'] / 50
+    return position
+
+
 def create_blank_template(video_path: str | Path, layout_positions: dict | None = None,
                           subtitle_style: dict | None = None, fps: int = 30,
                           version_reference: dict | None = None) -> dict:
@@ -648,6 +686,7 @@ def build_content(template: dict, preview: dict, track_id: str | None = None,
         raise ValueError('Select exactly one preview track with --track-id')
     selected = tracks[0]
     from pipeline.speech_timing import validate_dialogue_timing
+    from pipeline.subtitle_override import validate_subtitle_override
     sync_ranges = validate_audio_sync_ranges(preview.get('audio_sync_ranges', []))
     sync_points = validate_audio_sync_points(preview.get('audio_sync_points', []))
     sync_us = [(round(r['start'] * 1e6), round(r['end'] * 1e6), round(r['offset_ms'] * 1000))
@@ -923,13 +962,19 @@ def build_content(template: dict, preview: dict, track_id: str | None = None,
         person_layout = speaker_layouts.get(person, {})
         line_style = merge_subtitle_style(person_layout.get('subtitle_style') or subtitle_style)
         new_rich = apply_subtitle_style(rich, line_style)
+        if new_rich is rich:
+            new_rich = deepcopy(rich)
         new_rich['text'] = content
         new_rich['styles'][0]['range'] = [0, len(content)]
-        material['content'] = json.dumps(new_rich, ensure_ascii=False)
         text_slot = person_layout.get('text_slot')
         text_key = (text_slot if str(text_slot).startswith('text_') else f'text_{text_slot}') if text_slot else None
         text_position = layout_positions.get(text_key or 'text_center')
         configure_subtitle_material(material, line_style, text_position, out.get('canvas_config'))
+        override = validate_subtitle_override(voice)
+        if override:
+            text_position = apply_line_subtitle_override(
+                material, new_rich, text_position, text_segment.get('clip') or {}, override)
+        material['content'] = json.dumps(new_rich, ensure_ascii=False)
         out['materials']['texts'].append(material)
         subtitle_ids = []
         expression_ids = []
