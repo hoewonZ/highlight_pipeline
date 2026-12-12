@@ -45,10 +45,10 @@ def read_command():
     return line.decode("utf-8").strip()
 
 
-def preferences():
+def preferences(settings=None):
     values = task_defaults()
     try:
-        saved = json.loads(Path(SETTINGS).read_text(encoding="utf-8-sig"))
+        saved = json.loads(Path(SETTINGS if settings is None else settings).read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return values
     if not isinstance(saved, dict):
@@ -104,8 +104,8 @@ def read_task_settings(path, video):
     return saved["values"]
 
 
-def task_preferences(request):
-    values = preferences()
+def task_preferences(request, *, defaults=None):
+    values = preferences() if defaults is None else dict(defaults)
     video_path = request.get("video")
     if not video_path:
         return values, False

@@ -327,6 +327,7 @@ class App(ProgressParser):
         self.preview_proc = None
         self.jobs = []            # 待执行的子进程命令序列
         self.running = False
+        self.saving_task = False
         self.stop_requested = False
         self.t0 = None
         self.phase_t0 = {}
@@ -336,6 +337,10 @@ class App(ProgressParser):
         self.track_probe_id = 0
         self.track_probe_after = None
         self.track_probe_message = ""
+        self.probing_tracks = False
+        self.task_profile_key = None
+        self.task_profile_error = ""
+        self.locked_widgets = []
 
         self.v = {}               # tk 变量
         self.asr_controls = {"whisper": [], "paraformer": []}
@@ -353,14 +358,17 @@ class App(ProgressParser):
         if workdir is not None:
             self.v["workdir"].set(workdir)
         self._toggle_video_type()
+        self.saved_settings = self._settings_values()
         if not settings_only:
-            self.v["video"].trace_add("write", self._schedule_track_probe)
+            for key in ("video", "workdir"):
+                self.v[key].trace_add("write", self._schedule_track_probe)
+            for phase in PHASE_LABELS:
+                self.v[f"p{phase}"].trace_add("write", self._refresh_task_actions)
             self.detect_tracks()
             self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         else:
             self.root.bind("<Destroy>", self._cancel_settings_poll)
             self.root.bind("<Escape>", lambda event: self.root.destroy())
-        self.saved_settings = self._settings_values()
         self.poll_after = self.root.after(80, self._poll)
 
     # ------------------------------------------------------------------ 变量
@@ -386,12 +394,12 @@ class App(ProgressParser):
         top.columnconfigure(1, weight=1)
         ttk.Label(top, text="视频文件").grid(row=0, column=0, sticky="w", **pad)
         ttk.Entry(top, textvariable=self.v["video"]).grid(row=0, column=1, sticky="ew", **pad)
-        ttk.Button(top, text="浏览…", command=self._pick_video).grid(row=0, column=2, **pad)
+        ttk.Button(top, text="选择视频…", command=self._pick_video).grid(row=0, column=2, **pad)
         ttk.Button(top, text="MKV 合并…", command=lambda: MergeDialog(self.root)).grid(row=0, column=3, **pad)
         ttk.Button(top, text="检查音频异常…", command=self._check_audio).grid(row=0, column=4, **pad)
         ttk.Label(top, text="工作目录").grid(row=1, column=0, sticky="w", **pad)
         ttk.Entry(top, textvariable=self.v["workdir"]).grid(row=1, column=1, sticky="ew", **pad)
-        ttk.Button(top, text="浏览…", command=self._pick_workdir).grid(row=1, column=2, **pad)
+        ttk.Button(top, text="选择目录…", command=self._pick_workdir).grid(row=1, column=2, **pad)
         ttk.Label(top, text="（JSON 在 result，预览在 根目录/timeline.html，中间数据在 tmp；"
                             "选新视频时同步更新末级目录名）",
                   foreground="#777").grid(row=2, column=1, sticky="w", padx=6)
@@ -425,10 +433,12 @@ class App(ProgressParser):
 
         bar = ttk.Frame(run)
         bar.pack(fill="x", padx=6, pady=4)
-        self.btn_start = ttk.Button(bar, text="▶ 开始执行", command=self.start)
+        self.btn_start = ttk.Button(bar, text="开始执行", command=self.start)
         self.btn_start.pack(side="left", padx=4)
-        self.btn_stop = ttk.Button(bar, text="■ 停止", command=self.stop, state="disabled")
+        self.btn_stop = ttk.Button(bar, text="停止", command=self.stop, state="disabled")
         self.btn_stop.pack(side="left", padx=4)
+        self.btn_save_task = ttk.Button(bar, text="保存任务配置", command=self.save_task, state="disabled")
+        self.btn_save_task.pack(side="left", padx=4)
         ttk.Button(bar, text="打开结果目录", command=self.open_result).pack(side="left", padx=4)
         ttk.Button(bar, text="打开时间轴浏览页", command=self.make_preview).pack(side="left", padx=4)
         if os.name == "nt":
@@ -437,6 +447,9 @@ class App(ProgressParser):
 
         self.lbl_total = ttk.Label(bar, text="就绪", foreground="#0F6E56")
         self.lbl_total.pack(side="right", padx=8)
+        self.task_status = ttk.Label(run, text="请选择视频以读取任务配置。", foreground="#435775")
+        self.task_status.pack(fill="x", padx=10, pady=(0, 3))
+        self.task_input_panels = (top, scope, param)
 
         self.phase_widgets = {}
         grid = ttk.Frame(run)
@@ -467,10 +480,30 @@ class App(ProgressParser):
     def _build_video_type(self, parent, row):
         pad = {"padx": 6, "pady": 3}
         ttk.Label(parent, text="视频类型").grid(row=row, column=0, sticky="w", **pad)
-        option = ttk.Combobox(parent, textvariable=self.v["video_type"], values=["game", "vlog"],
-                              state="readonly", width=12)
+        option = self._task_choice(parent, "video_type", {"game": "游戏", "vlog": "Vlog"},
+                                   width=12, on_select=self._toggle_video_type)
         option.grid(row=row, column=1, sticky="w", **pad)
-        option.bind("<<ComboboxSelected>>", lambda event: self._toggle_video_type())
+
+    def _task_choice(self, parent, key, labels, *, width, on_select=None):
+        """Show the same human labels as WPF, keeping persisted IDs unchanged."""
+        variable = self.v[key]
+        by_label = {label: value for value, label in labels.items()}
+        control = ttk.Combobox(parent, values=list(by_label), state="readonly", width=width)
+
+        def sync(*_):
+            control.set(labels.get(variable.get(), ""))
+
+        def select(_event):
+            value = by_label.get(control.get())
+            if value is not None:
+                variable.set(value)
+                if on_select is not None:
+                    on_select()
+
+        variable.trace_add("write", sync)
+        control.bind("<<ComboboxSelected>>", select)
+        sync()
+        return control
 
     def _build_scope(self, parent, *, vertical=False):
         stages = ttk.Frame(parent) if vertical else parent
@@ -481,9 +514,8 @@ class App(ProgressParser):
             stages.pack(fill="x")
         strategy = ttk.Frame(parent) if vertical else parent
         ttk.Label(strategy, text="产物策略").pack(side="left", padx=(6 if vertical else 20, 4))
-        ttk.Combobox(strategy, textvariable=self.v["reuse"], width=8, state="readonly",
-                     values=["redo", "reuse"]).pack(side="left", padx=4)
-        ttk.Label(strategy, text="redo 强制重跑 / reuse 校验设置并续跑", foreground="#777").pack(side="left", padx=6)
+        choice = self._task_choice(strategy, "reuse", {"reuse": "校验设置并续跑", "redo": "强制重跑"}, width=15)
+        choice.pack(side="left", padx=4)
         if vertical:
             strategy.pack(fill="x", pady=(6, 8))
 
@@ -1102,13 +1134,13 @@ class App(ProgressParser):
         self.split_tracks = ttk.Radiobutton(modes, text="已分轨", variable=self.track_mode,
                                             value=False, command=self._select_track_mode)
         self.split_tracks.pack(side="left", padx=(0, 12))
-        self.mixed_track = ttk.Radiobutton(modes, text="混合音轨（Demucs 分离）", variable=self.track_mode,
+        self.mixed_track = ttk.Radiobutton(modes, text="混合音轨", variable=self.track_mode,
                                           value=True, command=self._select_track_mode)
         self.mixed_track.pack(side="left")
         self.track_boxes = {}
         for row, col, key, label in (
             (1, 0, "game_track", "游戏轨"), (1, 2, "voice_track", "人声轨"),
-            (2, 0, "source_track", "分离源轨"),
+            (2, 0, "source_track", "混合源轨"),
         ):
             ttk.Label(au, text=label).grid(row=row, column=col, sticky="e", **pad)
             box = ttk.Combobox(au, width=24, state="disabled")
@@ -1207,10 +1239,77 @@ class App(ProgressParser):
         self.v["mixed"].set(self.track_mode.get())
         self._toggle_tracks()
 
+    def _refresh_task_actions(self, *_):
+        if not hasattr(self, "btn_save_task"):
+            return
+        available = (not self.running and not self.saving_task and not self.task_profile_error
+                     and self.track_probe_after is None
+                     and os.path.isfile(self.v["video"].get().strip()))
+        selected = any(self.v[f"p{n}"].get() for n in PHASE_LABELS)
+        self.btn_save_task.configure(state="normal" if available and not self.probing_tracks else "disabled")
+        can_start = available and selected and (not self.v["p3"].get() or not self.probing_tracks)
+        self.btn_start.configure(state="normal" if can_start else "disabled")
+
+    def _set_task_inputs_locked(self, locked):
+        """Disable only editable controls; keep notebook navigation and the log usable."""
+        if locked:
+            def visit(parent):
+                for widget in parent.winfo_children():
+                    if isinstance(widget, (ttk.Entry, ttk.Button, ttk.Checkbutton, ttk.Radiobutton, ttk.Combobox)):
+                        if not widget.instate(["disabled"]):
+                            widget.state(["disabled"])
+                            self.locked_widgets.append(widget)
+                    elif isinstance(widget, tk.Text) and widget.cget("state") == "normal":
+                        widget.configure(state="disabled")
+                        self.locked_widgets.append(widget)
+                    visit(widget)
+            for parent in self.task_input_panels:
+                visit(parent)
+        else:
+            for widget in self.locked_widgets:
+                if isinstance(widget, tk.Text):
+                    widget.configure(state="normal")
+                else:
+                    widget.state(["!disabled"])
+            self.locked_widgets.clear()
+            self._toggle_video_type()
+            self._update_asr_controls()
+        self._refresh_task_actions()
+
+    def _load_task_profile(self, video):
+        from pipeline.native_pipeline import NON_TASK_FIELDS, preferences, task_preferences
+        workdir = self._workdir()
+        key = (str(Path(video).resolve()), workdir) if video and workdir else None
+        if key is None:
+            self.task_profile_key = None
+            self.task_profile_error = ""
+            self.task_status.configure(text="请选择视频以读取任务配置。")
+            return
+        if key == self.task_profile_key:
+            return
+        try:
+            values, saved = task_preferences({"video": video, "result": str(Path(workdir) / "result")},
+                                              defaults=preferences(SETTINGS))
+        except (OSError, ValueError) as exc:
+            self.task_profile_key = None
+            self.task_profile_error = str(exc)
+            self.task_status.configure(text=f"读取任务配置失败：{exc}")
+            return
+        self.task_profile_key = key
+        self.task_profile_error = ""
+        for name, value in values.items():
+            if name in self.v and name not in NON_TASK_FIELDS and name != "extra":
+                self.v[name].set(value)
+        self.extra.delete("1.0", "end")
+        self.extra.insert("1.0", values["extra"])
+        self._toggle_video_type()
+        self.task_status.configure(text=("已载入任务配置" if saved else "使用全局默认配置")
+                                   + " · 保存只影响当前任务")
+
     def _toggle_tracks(self):
         mixed = self._mixed_audio()
         if hasattr(self, "track_boxes"):
-            ready = self.track_count > 0
+            ready = self.track_count > 0 and not getattr(self, "running", False) and not getattr(self, "saving_task", False)
             vlog = self.v["video_type"].get() == "vlog"
             usable = ready and (not vlog or self.track_count == 1)
             self.track_mode.set(mixed)
@@ -1234,8 +1333,11 @@ class App(ProgressParser):
         AudioCheckDialog(self.root, video)
 
     def _schedule_track_probe(self, *_):
+        if self.running or self.saving_task:
+            return
         self._reset_track_probe()
         self.track_probe_after = self.root.after(350, self.detect_tracks)
+        self._refresh_task_actions()
 
     def _reset_track_probe(self):
         if self.track_probe_after is not None:
@@ -1243,6 +1345,7 @@ class App(ProgressParser):
             self.track_probe_after = None
         self.track_probe_id += 1
         self.track_count = 0
+        self.probing_tracks = bool(self.v["video"].get().strip())
         self.track_probe_message = ("正在检测当前视频的音轨…" if self.v["video"].get().strip()
                                     else "请先选择视频。")
         for box in self.track_boxes.values():
@@ -1250,20 +1353,30 @@ class App(ProgressParser):
             box.set("")
         self.lbl_tracks.configure(text=self.track_probe_message, foreground="#777")
         self._toggle_tracks()
+        self._refresh_task_actions()
 
     def detect_tracks(self):
+        if self.running or self.saving_task:
+            return
         self._reset_track_probe()
         video = self.v["video"].get().strip()
+        self._load_task_profile(video)
+        self._refresh_task_actions()
         if not video:
             return
         probe_id = self.track_probe_id
         if not os.path.isfile(video):
             self._show_track_probe(probe_id, [], "未找到视频文件，请检查路径。")
             return
+        try:
+            tools = self._media_tool_env()
+        except ValueError as exc:
+            self._show_track_probe(probe_id, [], f"音轨检测失败：{exc}")
+            return
 
         def probe():
             try:
-                ffprobe = shutil.which("ffprobe", path=self._media_tool_env().get("PATH"))
+                ffprobe = shutil.which("ffprobe", path=tools.get("PATH"))
                 if not ffprobe:
                     raise RuntimeError("未在 PATH 中找到 ffprobe。")
                 cmd = [ffprobe, "-v", "error", "-select_streams", "a", "-show_entries",
@@ -1282,11 +1395,13 @@ class App(ProgressParser):
     def _show_track_probe(self, probe_id, streams, error):
         if probe_id != self.track_probe_id:
             return
+        self.probing_tracks = False
         self.track_count = len(streams)
         if not streams:
             self.track_probe_message = error or "这个视频没有音轨。"
             self.lbl_tracks.configure(text=self.track_probe_message, foreground="#c0392b")
             self._toggle_tracks()
+            self._refresh_task_actions()
             return
         labels = []
         for index, stream in enumerate(streams):  # ffmpeg 的 0:a:index，不是容器流编号
@@ -1312,6 +1427,7 @@ class App(ProgressParser):
             self.track_probe_message += " 使用第 1 轨作为混合音轨。"
         self.lbl_tracks.configure(text=self.track_probe_message, foreground="#0F6E56")
         self._toggle_tracks()
+        self._refresh_task_actions()
 
     # ------------------------------------------------------------- 选择器
     def _workspace_root(self):
@@ -1365,25 +1481,78 @@ class App(ProgressParser):
             return []
         return task_jobs(values, self._workdir(), self._pipeline_py(), self._overrides())
 
+    def _task_snapshot(self):
+        values = self._settings_values()
+        video = Path(values["video"].strip()).expanduser().resolve()
+        workdir = self._workdir()
+        if not values["video"].strip() or not video.is_file() or not workdir:
+            raise ValueError("请先选择有效的视频文件和工作目录。")
+        if self.track_probe_after is not None or self.task_profile_error:
+            raise ValueError(self.task_profile_error or "请等待任务配置加载。")
+        values["video"] = str(video)
+        if values["video_type"] not in ("game", "vlog") or values["reuse"] not in ("reuse", "redo"):
+            raise ValueError("请选择有效的视频类型和产物策略。")
+        if values["p3"]:
+            count = self.track_count
+            if not count:
+                raise ValueError(self.track_probe_message or "这个视频没有音轨，无法执行阶段 3。")
+            if values["video_type"] == "vlog" and count != 1:
+                raise ValueError(f"Vlog 第三阶段需要一条音轨，当前视频有 {count} 条。")
+            keys = ("source_track",) if self._mixed_audio() else ("game_track", "voice_track")
+            try:
+                tracks = [int(values[key]) for key in keys]
+            except (TypeError, ValueError):
+                tracks = []
+            if (len(tracks) != len(keys) or any(not 0 <= index < count for index in tracks)
+                    or len(set(tracks)) != len(tracks)):
+                raise ValueError("请选择有效且不同的游戏轨和人声轨，或使用混合音轨。")
+        overrides = task_overrides(values, self._model_root(), self.track_count)
+        return values, Path(workdir), video, overrides
+
+    def save_task(self):
+        if self.running or self.saving_task or self.probing_tracks:
+            return
+        try:
+            values, workdir, video, _ = self._task_snapshot()
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("任务配置未保存", str(exc), parent=self.root)
+            return
+        self.saving_task = True
+        self._set_task_inputs_locked(True)
+        self.task_status.configure(text="正在保存任务配置…")
+
+        def worker():
+            from pipeline.native_pipeline import save_task_settings
+            try:
+                path = save_task_settings(values, workdir, video)
+                self.q.put(("task_saved", (path, None)))
+            except (OSError, ValueError) as exc:
+                self.q.put(("task_saved", (None, str(exc))))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _task_save_finished(self, path, error):
+        if self.saving_task:
+            self.saving_task = False
+            self._set_task_inputs_locked(False)
+        if error:
+            self.task_status.configure(text=f"保存任务配置失败：{error}")
+            self._append(f"保存任务配置失败：{error}\n", "err")
+        else:
+            self.task_status.configure(text=f"已保存任务配置：{path}")
+            self._append(f"已保存任务配置：{path}\n", "ok")
+
     # ------------------------------------------------------------- 执行
     def start(self):
-        if self.running:
-            return
-        if not self.v["video"].get().strip():
-            messagebox.showwarning("缺少视频", "请先选择要分析的视频文件。")
+        if self.running or self.saving_task or (self.probing_tracks and self.v["p3"].get()):
             return
         if not any(self.v[key].get() for key in ("p1", "p2", "p3")):
             messagebox.showwarning("缺少阶段", "请至少勾选一个执行阶段。")
             return
-        if self.v["p3"].get():
-            if not self.track_count:
-                messagebox.showwarning("阶段3音轨", self.track_probe_message)
-                return
-            if self.v["video_type"].get() == "vlog" and self.track_count != 1:
-                messagebox.showwarning("阶段3音轨", f"Vlog 第三阶段需要一条音轨，当前视频有 {self.track_count} 条。")
-                return
         try:
-            self.jobs = self._build_jobs()
+            values, workdir, video, overrides = self._task_snapshot()
+            self.jobs = task_jobs(values, str(workdir), self._pipeline_py(), overrides)
+            self.run_media_env = self._media_tool_env()
             task_id = uuid.uuid4().hex
             for _, cmd in self.jobs:
                 cmd.extend(['--task-id', task_id])
@@ -1392,30 +1561,39 @@ class App(ProgressParser):
             return
         if not self._save_settings():
             return
-        cache = self.v["model_cache"].get().strip()
+        cache = values["model_cache"].strip()
         self.run_cache_env = cache_environment(directory(cache, ROOT) if cache else None)
-        self.run_result_dir = self._result_dir()
-        self.run_video = os.path.abspath(self.v["video"].get().strip())
+        self.run_result_dir = str(workdir / "result")
+        self.run_video = str(video)
+        self.run_auto_open = values["auto_open"]
         preview = None
-        if self.v["auto_preview"].get() and not self.workbench_receipt:
+        if values["auto_preview"] and not self.workbench_receipt:
             preview = (self.run_result_dir, self.run_video, self._pipeline_py())
         self.running = True
         self.stop_requested = False
         self.t0 = time.monotonic()
         self.phase_dur, self.phase_t0 = {}, {}
         self._progress_protocol_phases = set()
-        selected = {n for n in (1, 2, 3) if self.v[f"p{n}"].get()}
+        selected = {n for n in PHASE_LABELS if values[f"p{n}"]}
         for n in PHASE_LABELS:
             self._set_phase(n, "等待" if n in selected else "未选", 0)
         self._clear_log()
         self.q.put(("log", f"任务 ID：{task_id}\n"))
-        self.btn_start.config(state="disabled")
+        self._set_task_inputs_locked(True)
         self.btn_stop.config(state="normal")
         self.lbl_total.config(text="运行中…", foreground="#b8860b")
-        threading.Thread(target=self._worker, args=(preview,), daemon=True).start()
+        threading.Thread(target=self._worker, args=(preview, values, workdir, video, task_id), daemon=True).start()
 
-    def _worker(self, preview):
+    def _worker(self, preview, values, workdir, video, task_id):
         try:
+            from pipeline.native_pipeline import save_task_settings
+            try:
+                path = save_task_settings(values, workdir, video)
+            except (OSError, ValueError) as exc:
+                self.q.put(("task_saved", (None, str(exc))))
+                self.q.put(("fail", f"任务配置未保存，未开始执行：{exc}"))
+                return
+            self.q.put(("task_saved", (path, None)))
             for name, cmd in self.jobs:
                 if self.stop_requested:
                     break
@@ -1433,17 +1611,18 @@ class App(ProgressParser):
             if preview:
                 self.q.put(("log", "\n===== 打开公共时间轴浏览页 =====\n"))
                 try:
-                    self._open_timeline_page(*preview)
+                    self._open_timeline_page(*preview, media_env=self.run_media_env)
                     self.q.put(("log", "已打开时间轴浏览页并加载当前工作目录与视频。\n"))
                 except Exception as e:
                     self.q.put(("log", f"无法打开时间轴浏览页：{e}\n"))
+            self._record_recent_task(task_id)
             self.q.put(("done", "全部完成"))
         except Exception as e:
             self.q.put(("fail", f"执行异常: {e}"))
 
     def _spawn(self, cmd):
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
-        env.update(self._media_tool_env())
+        env.update(self.run_media_env)
         env.update(getattr(self, "run_cache_env", {}))
         flags = (subprocess.CREATE_NEW_PROCESS_GROUP | NO_CONSOLE) if os.name == "nt" else 0
         proc = self.proc = subprocess.Popen(
@@ -1470,7 +1649,7 @@ class App(ProgressParser):
             return str(base / Path(video).stem)
         return str(directory(wd, base, base=base))
 
-    def _open_timeline_page(self, result_dir, video, python):
+    def _open_timeline_page(self, result_dir, video, python, *, media_env=None):
         if not result_dir:
             raise FileNotFoundError("请先选择视频或设置工作目录")
         cmd = [python, "-m", "pipeline.preview",
@@ -1478,7 +1657,7 @@ class App(ProgressParser):
         if video:
             cmd.extend(["--video", video])
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
-        env.update(self._media_tool_env())
+        env.update(self._media_tool_env() if media_env is None else media_env)
         if self.preview_proc and self.preview_proc.poll() is None:
             self.preview_proc.terminate()
         proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -1501,11 +1680,12 @@ class App(ProgressParser):
             subprocess.Popen(["xdg-open", url])
 
     def stop(self):
-        if not self.running:
+        if not self.running or self.stop_requested:
             return
         self.stop_requested = True
+        self.btn_stop.configure(state="disabled")
         self.lbl_total.config(text="正在停止…", foreground="#b8860b")
-        self._stop_process(self.proc)
+        threading.Thread(target=self._stop_process, args=(self.proc,), daemon=True).start()
 
     def _stop_process(self, p):
         if p and p.poll() is None:
@@ -1521,7 +1701,7 @@ class App(ProgressParser):
     # ------------------------------------------------------------- 日志/进度
     def _poll(self):
         try:
-            while True:
+            for _ in range(160):
                 kind, payload = self.q.get_nowait()
                 if kind in ("line", "log"):
                     self._append(payload)
@@ -1533,6 +1713,8 @@ class App(ProgressParser):
                     self._finish(False, payload)
                 elif kind == "audio_probe":
                     self._show_track_probe(*payload)
+                elif kind == "task_saved":
+                    self._task_save_finished(*payload)
                 elif kind == "local_profile":
                     self._show_local_profile(*payload)
                 elif kind == "runtime_setup_done":
@@ -1561,7 +1743,7 @@ class App(ProgressParser):
 
     def _finish(self, ok, msg):
         self.running = False
-        self.btn_start.config(state="normal")
+        self._set_task_inputs_locked(False)
         self.btn_stop.config(state="disabled")
         total = time.monotonic() - self.t0 if self.t0 else 0
         if not ok:
@@ -1572,12 +1754,21 @@ class App(ProgressParser):
                               foreground="#0F6E56" if ok else "#c0392b")
         self._append(f"\n[{ '完成' if ok else '中断' }] {msg}；总耗时 {fmt_dur(total)}"
                      + (f"（{summary}）" if summary else "") + "\n", "ok" if ok else "err")
-        if ok and self.v["auto_open"].get():
+        if ok and self.run_auto_open:
             self.open_result(self.run_result_dir)
         if ok:
             if self.workbench_receipt:
                 self._notify_workbench()
             messagebox.showinfo("流水线完成", f"{msg}\n总耗时 {fmt_dur(total)}\n{summary}")
+
+    def _record_recent_task(self, task_id):
+        if self.workbench_receipt:
+            return  # This launch already has an explicit workbench callback.
+        path = Path(SETTINGS).parent / ".workbench_tasks" / f"{task_id}.json"
+        try:
+            write_json(path, {"result": self.run_result_dir, "video": self.run_video})
+        except OSError as exc:
+            self.q.put(("log", f"无法记录最近任务：{exc}\n"))
 
     def _notify_workbench(self):
         receipt = self.workbench_receipt
@@ -1591,9 +1782,11 @@ class App(ProgressParser):
             self._append(f"无法通知工作台：{error}\n", "err")
 
     def _append(self, text, tag=None):
+        follow = self.log.yview()[1] >= 0.999
         self.log.config(state="normal")
         self.log.insert("end", text, tag) if tag else self.log.insert("end", text)
-        self.log.see("end")
+        if follow:
+            self.log.see("end")
         self.log.config(state="disabled")
 
     def _clear_log(self):
@@ -1677,6 +1870,16 @@ class App(ProgressParser):
             if not isinstance(data, dict):
                 data = {}
             changes = {key: value for key, value in values.items() if previous.get(key) != value}
+            if hasattr(self, "btn_save_task"):
+                from pipeline.native_pipeline import GLOBAL_MODEL_OPTIONS, NON_TASK_FIELDS, override_key, task_extra
+                # Task parameters live in task_settings.json; task changes do
+                # not silently become new-task defaults in the global file.
+                changes = {key: value for key, value in changes.items() if key in NON_TASK_FIELDS}
+                models = [line for line in values["extra"].splitlines() if override_key(line) in GLOBAL_MODEL_OPTIONS]
+                old_extra = data.get("extra") if isinstance(data.get("extra"), str) else ""
+                previous_models = [line for line in old_extra.splitlines() if override_key(line) in GLOBAL_MODEL_OPTIONS]
+                if models != previous_models:
+                    changes["extra"] = "\n".join([*models, *task_extra(old_extra).splitlines()])
             if "model_root" in changes or "model_root" not in data:
                 # Publish the relative paths translated from pre-model-root settings.
                 for key in MODEL_PATHS:
@@ -1685,8 +1888,9 @@ class App(ProgressParser):
             if getattr(self, "settings_only", False):
                 for key in ("video", "workdir"):
                     changes.pop(key, None)
-            data.update(changes)
-            write_json(SETTINGS, data)
+            if changes:
+                data.update(changes)
+                write_json(SETTINGS, data)
             self.saved_settings = values
         except (OSError, ValueError) as error:
             messagebox.showerror("保存设置失败", str(error), parent=self.root)
@@ -1728,14 +1932,20 @@ class App(ProgressParser):
 
     def _on_close(self):
         if self.running:
-            if not messagebox.askyesno("正在运行", "流水线仍在运行，确定停止并退出？"):
-                return
-            self.stop()
+            self.task_status.configure(text="流水线仍在运行，请先停止，等待结束后再关闭。")
+            return
+        if self.saving_task:
+            self.task_status.configure(text="正在保存任务配置，请等待完成后再关闭。")
+            return
         if self.preview_proc and self.preview_proc.poll() is None:
             self.preview_proc.terminate()
             time.sleep(0.4)
-        if not self.workbench_receipt or self.v["video"].get().strip():
-            self._save_settings()
+        if ((not self.workbench_receipt or self.v["video"].get().strip())
+                and not self._save_settings()):
+            return
+        self.root.after_cancel(self.poll_after)
+        if self.track_probe_after is not None:
+            self.root.after_cancel(self.track_probe_after)
         self.root.destroy()
 
 
