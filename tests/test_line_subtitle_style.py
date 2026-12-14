@@ -92,6 +92,7 @@ class LineSubtitleStyleTests(unittest.TestCase):
 
     def test_invalid_settings_rejected_on_preview_save(self):
         for style in [{'size': True}, {'size': float('inf')}, {'x': 101}, {'y': -1}, {'color': 'red'},
+                      {'stroke_width': -1}, {'stroke_width': 101}, {'stroke_width': True}, {'stroke_color': 'white'},
                       {'font_path': r'\\server\f.ttf'}, {'font_path': 'relative.ttf'}, {'unknown': 1}, []]:
             with self.subTest(style=style), self.assertRaises(ValueError):
                 validate_preview_tracks(preview(style))
@@ -99,3 +100,19 @@ class LineSubtitleStyleTests(unittest.TestCase):
         doc['tracks'][0]['clips'][0]['subtitle_override'] = STYLE
         with self.assertRaises(ValueError):
             validate_preview_tracks(doc)
+
+    def test_stroke_persists_and_exports_only_for_the_selected_dialogue(self):
+        style = {'stroke_color': '#26345D', 'stroke_width': 65}
+        doc = validate_preview_tracks(json.loads(json.dumps(preview(style))))
+        first = next(c for c in doc['tracks'][0]['clips'] if c['src'] == 'sp0')
+        self.assertEqual(first['subtitle_override'], style)
+        out = exported(doc, 'pvA')
+        _, material, text = out['sp0']
+        self.assertEqual(material['border_color'], '#26345d')
+        self.assertAlmostEqual(material['border_width'], .13)
+        self.assertTrue(material['check_flag'] & 8)
+        self.assertEqual(text['strokes'][0]['content']['solid']['color'], [38/255, 52/255, 93/255])
+        self.assertNotIn('strokes', out['sp1'][2])
+        _, disabled_material, disabled_text = exported(preview({'stroke_width': 0}), 'pvA')['sp0']
+        self.assertEqual(disabled_text['strokes'], [])
+        self.assertEqual(disabled_material['check_flag'] & 8, 0)

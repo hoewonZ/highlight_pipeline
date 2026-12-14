@@ -471,10 +471,17 @@ internal sealed class PlayerProfileWindow : Window
                 Expressions = item.Str("expression_directory"), Companion = item.Str("companion_expression_directory") });
 
         roster = new DataGrid { ItemsSource = players, AutoGenerateColumns = false, CanUserAddRows = false };
-        foreach (var (label, property) in new[] { ("名称", nameof(Player.Name)), ("颜色", nameof(Player.Color)),
+        foreach (var (label, property) in new[] { ("名称", nameof(Player.Name)),
             ("表情目录", nameof(Player.Expressions)), ("陪伴表情目录", nameof(Player.Companion)) })
             roster.Columns.Add(new DataGridTextColumn { Header = label, Binding = new Binding(property),
                 Width = new DataGridLength(property is nameof(Player.Expressions) or nameof(Player.Companion) ? 2 : 1, DataGridLengthUnitType.Star) });
+        var picker = new FrameworkElementFactory(typeof(ColorField));
+        picker.SetValue(ColorField.PaletteProperty, "Player");
+        picker.SetBinding(ColorField.ValueProperty, new Binding(nameof(Player.Color)) { Mode = BindingMode.TwoWay });
+        roster.Columns.Insert(1, new DataGridTemplateColumn
+        {
+            Header = "颜色", Width = 205, CellTemplate = new DataTemplate { VisualTree = picker }
+        });
 
         var layout = new DockPanel { Margin = new Thickness(14) };
         var fields = new StackPanel();

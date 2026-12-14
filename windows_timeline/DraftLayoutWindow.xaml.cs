@@ -68,8 +68,6 @@ public partial class DraftLayoutWindow : Window
         Classic.IsChecked = info.Flag("classic");
         Side.ItemsSource = new[] { new Choice("left", "左"), new Choice("right", "右") };
         Alignment.ItemsSource = new[] { new Choice("left", "左对齐"), new Choice("center", "居中"), new Choice("right", "右对齐") };
-        ColorChoices.ItemsSource = new[] { new Choice("#FFFFFF", "白"), new Choice("#101018", "黑"),
-            new Choice("#FFD84D", "黄"), new Choice("#FF5757", "红"), new Choice("#58BDFB", "蓝") };
         People.ItemsSource = people;
         syncing = false;
         People.SelectedItem = people.FirstOrDefault(p => EnabledInDraft(p)) ?? people.FirstOrDefault();
@@ -206,7 +204,10 @@ public partial class DraftLayoutWindow : Window
         FontChoice.ItemsSource = fontList;
         SelectOption(FontChoice, font);
         FontSizeField.Text = style.Num("size", 15).ToString("0.##", CultureInfo.InvariantCulture);
-        ColorField.Text = SubtitleColor(style).ToString()[3..].Insert(0, "#");
+        ColorField.Value = WindowsTimeline.ColorField.Hex(SubtitleColor(style));
+        OutlineColorField.Value = style.Str("stroke_color");
+        OutlineWidthField.Text = style["stroke_width"] is null ? "" :
+            style.Num("stroke_width").ToString("0.##", CultureInfo.InvariantCulture);
         EffectChoice.ItemsSource = effects;
         SelectOption(EffectChoice, style.Str("effect_style_id"));
         Hint.Text = person.Id.Length == 0 ? "当前预览轨暂无对白。"
@@ -369,13 +370,46 @@ public partial class DraftLayoutWindow : Window
         SyncControls();
     }
 
-    private void ChangeColor(object sender, SelectionChangedEventArgs e)
+    private void ChangeColor(object sender, RoutedEventArgs e)
     {
-        if (!syncing && ColorChoices.SelectedItem is Choice option)
+        if (!syncing && ColorField.IsValid && Selected is { Text: true } layer &&
+            WindowsTimeline.ColorField.TryParse(ColorField.Value, out var color) && color != SubtitleColor(StyleFor(layer.Person)))
+            SaveStyle("color", new JsonArray(color.R / 255d, color.G / 255d, color.B / 255d));
+    }
+
+    private void ChangeOutline(object sender, RoutedEventArgs e)
+    {
+        if (syncing || Selected is not { Text: true } layer || !Editable(layer) || !OutlineColorField.IsValid)
+            return;
+        string widthText = OutlineWidthField.Text.Trim();
+        string color = OutlineColorField.Value;
+        var style = StyleFor(layer.Person);
+        if (sender == OutlineColorField && color.Length > 0 && style.Num("stroke_width", 40) == 0)
         {
-            ColorField.Text = option.Id;
-            CommitStyle(ColorField, e);
+            OutlineWidthField.Text = "40";
+            return;
         }
+        double width = 0;
+        if (widthText.Length > 0 &&
+            (!double.TryParse(widthText, NumberStyles.Float, CultureInfo.InvariantCulture, out width) || width is not (>= 0 and <= 100)))
+            return;
+        style["mode"] = "custom";
+        if (color.Length == 0)
+            style.Remove("stroke_color");
+        else
+            style["stroke_color"] = color;
+        if (widthText.Length == 0)
+            style.Remove("stroke_width");
+        else
+            style["stroke_width"] = width;
+        PersonEdits("layers", layer.Person)["style"] = style.DeepClone();
+        Render();
+    }
+
+    private void ResetOutline(object sender, RoutedEventArgs e)
+    {
+        OutlineColorField.Value = "";
+        OutlineWidthField.Clear();
     }
 
     private void StyleKey(object sender, KeyEventArgs e)
@@ -394,13 +428,6 @@ public partial class DraftLayoutWindow : Window
         if (sender == FontSizeField && double.TryParse(FontSizeField.Text, NumberStyles.Float,
                 CultureInfo.InvariantCulture, out var size) && size is >= 1 and <= 200 && size != StyleFor(layer.Person).Num("size"))
             SaveStyle("size", JsonValue.Create(size)!);
-        if (sender == ColorField && ColorField.Text.Trim() is { Length: 7 } hex && hex[0] == '#' &&
-            int.TryParse(hex[1..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int rgb))
-        {
-            var color = Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
-            if (color != SubtitleColor(StyleFor(layer.Person)))
-                SaveStyle("color", new JsonArray(color.R / 255d, color.G / 255d, color.B / 255d));
-        }
         SyncControls();
     }
 
@@ -501,7 +528,8 @@ public partial class DraftLayoutWindow : Window
             text.Text = sample;
             text.Measure(new Size(width, double.PositiveInfinity));
             height = Math.Max(1, position["text_box"].Num("height", (text.DesiredSize.Height + 4) / frame.Height) * frame.Height);
-            content = new Border { Background = new SolidColorBrush(Color.FromArgb(66, 9, 15, 25)), Child = text };
+            content = new Border { Background = new SolidColorBrush(Color.FromArgb(66, 9, 15, 25)),
+                Child = OutlinedText.Wrap(text, style) };
         }
         else
         {

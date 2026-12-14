@@ -9,7 +9,8 @@ namespace WindowsTimeline;
 
 public partial class TimelineWindow
 {
-    private sealed record SubtitleCue(double Start, double End, string Text, string Player, string Emotion, int Side, JsonObject? Style);
+    private sealed record SubtitleCue(double Start, double End, string Text, string Player, string Emotion, int Side,
+        JsonObject Clip, JsonObject? Style);
 
     private SubtitleCue[] subtitleCues = [];
     private SubtitleCue[] styledCuesOnScreen = [];
@@ -28,7 +29,7 @@ public partial class TimelineWindow
             .Select((name, index) => (name, Side: index % 2)).ToDictionary(item => item.name, item => item.Side);
         subtitleCues = clips.Select(clip => new SubtitleCue(clip.Num("start"), clip.Num("end"), clip.Str("label"),
             clip.Str("player_name"), clip.Str("emotion", "playing"), players.GetValueOrDefault(Speaker(clip), -1),
-            clip[LineSubtitleKey] as JsonObject))
+            clip, clip[LineSubtitleKey] as JsonObject))
             .OrderBy(cue => cue.Start).ToArray();
         RenderSubtitles();
     }
@@ -41,8 +42,13 @@ public partial class TimelineWindow
         if (VideoOverlay == null || LeftExpression == null || RightExpression == null || Video == null)
             return;
         double width = VideoOverlay.ActualWidth, height = VideoOverlay.ActualHeight;
-        if (Video.NaturalVideoWidth == 0 || Video.NaturalVideoHeight == 0 || width <= 0 || height <= 0)
+        if (width <= 0 || height <= 0)
             return;
+        if (Video.NaturalVideoWidth == 0 || Video.NaturalVideoHeight == 0)
+        {
+            LayoutStyledSubtitles();
+            return;
+        }
         double scale = Math.Min(width / Video.NaturalVideoWidth, height / Video.NaturalVideoHeight);
         double pictureWidth = Video.NaturalVideoWidth * scale, pictureHeight = Video.NaturalVideoHeight * scale;
         double horizontal = (width - pictureWidth) / 2, vertical = (height - pictureHeight) / 2;
@@ -82,6 +88,17 @@ public partial class TimelineWindow
         double audioTime = cursor - (audioReady ? PlaybackOffset(cursor) : 0);
         var active = Subtitles.IsChecked == true && mediaReady
             ? subtitleCues.TakeWhile(cue => cue.Start <= audioTime).Where(cue => cue.End > audioTime).ToArray() : [];
+        if (lineStyleRow is { } editing && Subtitles.IsChecked == true && !playing)
+        {
+            var cue = subtitleCues.FirstOrDefault(item => ReferenceEquals(item.Clip, editing.Data)) ??
+                new SubtitleCue(editing.Start, editing.End, editing.Label, "", "", -1, editing.Data, null);
+            var sample = cue with
+            {
+                Text = editing.Data.Str("label", editing.Label),
+                Style = lineStyleDraft.Count == 0 ? null : lineStyleDraft
+            };
+            active = active.Where(item => !ReferenceEquals(item.Clip, editing.Data)).Append(sample).ToArray();
+        }
         string text = string.Join("\n", active.Where(cue => cue.Style is not { Count: > 0 }).Select(cue => cue.Text));
         if (SubtitleText.Text != text)
             SubtitleText.Text = text;
@@ -105,15 +122,8 @@ public partial class TimelineWindow
                 Text = cue.Text, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White,
                 TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap
             };
-            if (style.Str("color") is { Length: 7 } hex)
-            {
-                try
-                {
-                    if (ColorConverter.ConvertFromString(hex) is Color color)
-                        text.Foreground = new SolidColorBrush(color);
-                }
-                catch (FormatException) { }
-            }
+            if (ColorField.TryParse(style.Str("color"), out var color))
+                text.Foreground = new SolidColorBrush(color);
             string path = style.Str("font_path");
             if (path.Length > 0)
             {
@@ -124,7 +134,7 @@ public partial class TimelineWindow
             }
             LineSubtitleOverlay.Children.Add(new Border
             {
-                Child = text, Padding = new Thickness(6, 2, 6, 2), CornerRadius = new CornerRadius(4),
+                Child = OutlinedText.Wrap(text, style), Padding = new Thickness(6, 2, 6, 2), CornerRadius = new CornerRadius(4),
                 Background = new SolidColorBrush(Color.FromArgb(190, 23, 25, 31))
             });
         }
@@ -133,18 +143,21 @@ public partial class TimelineWindow
 
     private void LayoutStyledSubtitles()
     {
-        if (LineSubtitleOverlay == null || subtitlePicture.IsEmpty || Video.NaturalVideoHeight <= 0)
+        if (LineSubtitleOverlay == null)
             return;
-        var picture = subtitlePicture;
+        var picture = subtitlePicture.IsEmpty
+            ? new Rect(0, 0, LineSubtitleOverlay.ActualWidth, LineSubtitleOverlay.ActualHeight)
+            : subtitlePicture;
         double stacked = SubtitleBackground.Visibility == Visibility.Visible
             ? SubtitleBackground.ActualHeight + 3 : 0;
         for (int i = styledCuesOnScreen.Length - 1; i >= 0; --i)
         {
             var style = styledCuesOnScreen[i].Style!;
             var border = (Border)LineSubtitleOverlay.Children[i];
-            var text = (TextBlock)border.Child;
+            var text = (TextBlock)(border.Child is OutlinedText outline ? outline.Child : border.Child);
             text.FontSize = style["size"] == null ? 15 :
-                Math.Max(1, 6 * style.Num("size", 15) * .5563504229830236 * picture.Height / Video.NaturalVideoHeight);
+                Math.Max(1, 6 * style.Num("size", 15) * .5563504229830236 * picture.Height /
+                    (Video.NaturalVideoHeight > 0 ? Video.NaturalVideoHeight : 1080));
             border.MaxWidth = Math.Max(1, picture.Width * .8);
             border.Measure(new Size(border.MaxWidth, double.PositiveInfinity));
             var desired = border.DesiredSize;
@@ -161,6 +174,7 @@ public partial class TimelineWindow
 
     private void ResetExpressions()
     {
+        CloseLineStyle();
         subtitleCues = [];
         UpdateStyledSubtitles([]);
         subtitlePicture = Rect.Empty;

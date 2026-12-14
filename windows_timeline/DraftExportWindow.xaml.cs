@@ -245,6 +245,9 @@ public partial class DraftExportWindow : Window
     {
         if (coverEdits.TryGetValue(track.Track.Str("id"), out var saved))
             return (JsonObject)saved.DeepClone();
+        if (info["draft_cover_selections"] is JsonObject savedCovers &&
+            savedCovers[track.Track.Str("id")] is JsonObject savedCover)
+            return (JsonObject)savedCover.DeepClone();
         string path = info.Str("cover_image");
         if (path.Length > 0 && !Path.IsPathRooted(path))
             path = Path.Combine(workspace, path);
@@ -284,6 +287,9 @@ public partial class DraftExportWindow : Window
             }) { Owner = this };
             if (editor.ShowDialog() == true)
             {
+                var saveRequest = Request("save-cover-selection", track);
+                saveRequest["cover"] = editor.Selection.DeepClone();
+                await DraftExportBackend.Request(root, python, saveRequest);
                 coverEdits[track.Track.Str("id")] = editor.Selection;
                 if (editor.DefaultFont is { Length: > 0 } defaultFont)
                     coverFont = defaultFont;

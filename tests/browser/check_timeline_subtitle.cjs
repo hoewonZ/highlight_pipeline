@@ -67,7 +67,14 @@ async function main(){
     await dialog().getByRole('button',{name:'应用到预览',exact:true}).click();
     await page.locator('#lineSubtitleError').filter({hasText:'颜色格式'}).waitFor();
     assert.equal(lookup('pvA','sp0').subtitle_override,undefined);
-    await page.locator('#lineSubtitleColor').fill('#FFD54F');
+    const palettes=dialog().locator('.quickColors');
+    assert.deepEqual(await palettes.evaluateAll(rows=>rows.map(row=>row.childElementCount)),[4,4]);
+    await palettes.nth(0).getByRole('button',{name:'选择颜色 #FFD54F'}).click();
+    await palettes.nth(1).getByRole('button',{name:'选择颜色 #26345D'}).click();
+    await page.locator('#lineSubtitleStrokeWidth').fill('60');
+    assert.deepEqual(await page.locator('#lineStyleSampleText').evaluate(el=>[
+      getComputedStyle(el).color,getComputedStyle(el).webkitTextStrokeColor]),
+      ['rgb(255, 213, 79)','rgb(38, 52, 93)']);
     await page.locator('#lineSubtitleX').fill('34');
     await page.locator('#lineSubtitleY').fill('55');
     await dialog().getByRole('button',{name:'应用到预览',exact:true}).click();
@@ -77,6 +84,7 @@ async function main(){
     assert.equal(await caption.textContent(),revisedLabel);
     assert.deepEqual(await caption.evaluate(el=>[el.style.left,el.style.top,getComputedStyle(el).color]),
       ['34%','55%','rgb(255, 213, 79)']);
+    assert.equal(await caption.evaluate(el=>getComputedStyle(el).webkitTextStrokeColor),'rgb(38, 52, 93)');
     assert.equal(await page.locator('.chip.styledSubtitle').count(),1);
     assert.equal(lookup('pvA','sp0').subtitle_override,undefined);
     await trackA().locator('.previewUndo').click();
@@ -85,11 +93,13 @@ async function main(){
     await dialog().waitFor({state:'visible'});
     await page.locator('#lineSubtitleText').fill(revisedLabel);
     await page.locator('#lineSubtitleColor').fill('#12AB09');
+    await palettes.nth(1).getByRole('button',{name:'选择颜色 #FFFFFF'}).click();
     await page.locator('#lineSubtitleFontPath').fill('C:\\Windows\\Fonts\\msyh.ttc');
     await page.locator('#lineSubtitleY').fill('39');
     await Promise.all([page.waitForResponse(r=>r.url().endsWith('/preview-tracks')&&r.request().method()==='POST'&&r.ok()),
       dialog().getByRole('button',{name:'应用并保存当前预览',exact:true}).click()]);
-    assert.deepEqual(lookup('pvA','sp0').subtitle_override,{color:'#12AB09',font_path:'C:\\Windows\\Fonts\\msyh.ttc',y:39});
+    assert.deepEqual(lookup('pvA','sp0').subtitle_override,{
+      color:'#12AB09',stroke_color:'#FFFFFF',font_path:'C:\\Windows\\Fonts\\msyh.ttc',y:39});
     assert.equal(lookup('pvA','sp1').subtitle_override,undefined);
     assert.equal(lookup('pvB','sp0').subtitle_override,undefined);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(result,'speech.json'),'utf8')),speech);

@@ -4,10 +4,11 @@ from pathlib import Path
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox, colorchooser
+from tkinter import ttk, filedialog, messagebox
 
 from PIL import ImageTk
 
+from pipeline.color_swatches import ColorSwatches, OUTLINE_COLORS, TEXT_COLORS
 from pipeline.cover_assets import (new_cover, render_cover, portable_path, validate_cover,
                                    save_track_covers)
 from pipeline.jianying_cover import extract_cover_frame, parse_cover_time
@@ -40,6 +41,9 @@ class CoverEditor(tk.Toplevel):
         self.frame_time = tk.StringVar()
         self.font = tk.StringVar()
         self.font_size = tk.StringVar()
+        self.title_color = tk.StringVar()
+        self.stroke_color = tk.StringVar()
+        self.stroke_width = tk.StringVar()
         self.bg_scale = tk.StringVar()
         self.png_scale = tk.StringVar()
         self.info = tk.StringVar()
@@ -82,13 +86,21 @@ class CoverEditor(tk.Toplevel):
             widget.pack(side='left', padx=(0, 12))
             widget.bind('<Return>', lambda _e: self.changed())
             widget.bind('<FocusOut>', lambda _e: self.changed())
-        ttk.Button(row, text='标题颜色', command=self.pick_color).pack(side='left')
         self.layers = ttk.Combobox(row, textvariable=self.layer, state='readonly', width=16)
         self.layers.pack(side='right')
         self.layers.bind('<<ComboboxSelected>>', lambda _e: self.load_png_scale())
         ttk.Label(row, text='拖动图层：').pack(side='right')
+        colors = ttk.Frame(controls)
+        colors.grid(row=3, column=0, columnspan=4, sticky='w', pady=(0, 5))
+        ttk.Label(colors, text='标题颜色').pack(side='left', padx=(0, 4))
+        ColorSwatches(colors, self.title_color, TEXT_COLORS, self.changed).pack(side='left')
+        ttk.Label(colors, text='描边颜色').pack(side='left', padx=(12, 4))
+        ColorSwatches(colors, self.stroke_color, OUTLINE_COLORS, self.change_stroke_color).pack(side='left')
+        ttk.Label(colors, text='描边宽度').pack(side='left', padx=(12, 4))
+        ttk.Spinbox(colors, textvariable=self.stroke_width, from_=0, to=100, width=6).pack(side='left')
+        self.stroke_width.trace_add('write', lambda *_: self.changed())
         source = ttk.Frame(controls)
-        source.grid(row=3, column=0, columnspan=4, sticky='ew')
+        source.grid(row=4, column=0, columnspan=4, sticky='ew')
         ttk.Label(source, text='原视频时间').pack(side='left')
         ttk.Entry(source, textvariable=self.frame_time, width=14).pack(side='left', padx=6)
         self.capture_button = ttk.Button(source, text='从视频截取', command=self.capture)
@@ -96,8 +108,8 @@ class CoverEditor(tk.Toplevel):
         ttk.Button(source, text='选择原帧图片', command=self.pick_background).pack(side='left', padx=4)
         ttk.Button(source, text='添加透明 PNG', command=self.add_png).pack(side='left')
         ttk.Button(source, text='删除所选 PNG', command=self.remove_png).pack(side='left', padx=4)
-        ttk.Label(controls, textvariable=self.info, wraplength=1080).grid(row=4, column=0, columnspan=4, sticky='w', pady=5)
-        ttk.Label(controls, text='画布内点击并拖动 PNG / 标题；背景可拖动取景。缩放以图层中心为基准。保存只写配置，原素材保持独立。').grid(row=5, column=0, columnspan=4, sticky='w')
+        ttk.Label(controls, textvariable=self.info, wraplength=1080).grid(row=5, column=0, columnspan=4, sticky='w', pady=5)
+        ttk.Label(controls, text='画布内点击并拖动 PNG / 标题；背景可拖动取景。缩放以图层中心为基准。保存只写配置，原素材保持独立。').grid(row=6, column=0, columnspan=4, sticky='w')
         self.font.trace_add('write', lambda *_: self.changed())
         self.frame_time.trace_add('write', lambda *_: setattr(self, '_dirty', True) if not self._loading else None)
         self.protocol('WM_DELETE_WINDOW', self.close)
@@ -122,6 +134,9 @@ class CoverEditor(tk.Toplevel):
         style = self.cover.get('title_style', {})
         self.font.set(style.get('font_path') or self.default_font)
         self.font_size.set(str(style.get('font_size', 112)))
+        self.title_color.set(style.get('color', '#FFF3CB'))
+        self.stroke_color.set(style.get('stroke_color', '#19120E'))
+        self.stroke_width.set(str(style.get('stroke_width', 8)))
         self.bg_scale.set(str(self.cover.get('background', {}).get('scale', 1)))
         self.layers['values'] = ('标题', '背景', *(f'PNG {i + 1}' for i in range(len(self.cover.get('png_layers', [])))))
         if self.layer.get() not in self.layers['values']:
@@ -143,6 +158,8 @@ class CoverEditor(tk.Toplevel):
         if self.preview_path is not None:
             candidate['frame_time'] = parse_cover_time(self.frame_time.get())
         candidate['title_style'].update(font_path=self.font.get(), font_size=float(self.font_size.get()))
+        candidate['title_style'].update(color=self.title_color.get(), stroke_color=self.stroke_color.get(),
+                                        stroke_width=float(self.stroke_width.get()))
         candidate['background']['scale'] = float(self.bg_scale.get())
         index = self.png_index()
         if index is not None:
@@ -248,10 +265,10 @@ class CoverEditor(tk.Toplevel):
         except (ValueError, OSError) as exc:
             messagebox.showerror('默认字体保存失败', str(exc), parent=self)
 
-    def pick_color(self):
-        color = colorchooser.askcolor(parent=self, color=self.cover['title_style'].get('color', '#fff3cb'))[1]
-        if color:
-            self.cover['title_style']['color'] = color
+    def change_stroke_color(self):
+        if self.stroke_width.get().strip() in ('0', '0.0'):
+            self.stroke_width.set('8')
+        else:
             self.changed()
 
     def pick_background(self):

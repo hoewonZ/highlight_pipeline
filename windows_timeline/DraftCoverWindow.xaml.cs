@@ -447,8 +447,8 @@ internal partial class DraftCoverWindow : Window
         syncing = true;
         TitleField.Text = design.Str("title");
         var style = design["title_style"];
-        TitleColor.Text = style.Str("color", "#FFF3CB");
-        StrokeColor.Text = style.Str("stroke_color", "#19120E");
+        TitleColor.Value = style.Str("color", "#FFF3CB");
+        StrokeColor.Value = style.Str("stroke_color", "#19120E");
         StrokeWidth.Text = style.Num("stroke_width", 8).ToString("0.##", CultureInfo.InvariantCulture);
         var choices = new List<Choice> { new("background", "底图"), new("title", "标题") };
         choices.AddRange(design.Objects("png_layers").Select((item, index) =>
@@ -499,12 +499,13 @@ internal partial class DraftCoverWindow : Window
         if (syncing || !EditingLayers)
             return;
         var style = (JsonObject)design!["title_style"]!;
-        foreach (var (key, box) in new[] { ("color", TitleColor), ("stroke_color", StrokeColor) })
+        if (sender is ColorField field)
         {
-            string text = box.Text.Trim();
-            if (text.Length == 7 && text[0] == '#' && int.TryParse(text.AsSpan(1), NumberStyles.HexNumber,
-                    CultureInfo.InvariantCulture, out _))
-                style[key] = text;
+            if (!field.IsValid)
+                return;
+            style[field == TitleColor ? "color" : "stroke_color"] = field.Value;
+            if (field == StrokeColor && style.Num("stroke_width", 8) == 0)
+                StrokeWidth.Text = "8";
         }
         if (double.TryParse(StrokeWidth.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double stroke)
             && double.IsFinite(stroke))

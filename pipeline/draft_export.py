@@ -109,6 +109,22 @@ def save_project_layout(workspace, track, settings, visual):
     return {key: project[key] for key in PROJECT_LAYOUT_KEYS}
 
 
+def save_project_cover(workspace, track_id, cover):
+    """Persist the chosen draft cover per preview track in this workspace."""
+    if not isinstance(track_id, str) or not track_id or not isinstance(cover, dict):
+        raise ValueError("无效的预览轨道或封面设置。")
+    path = workspace.resolve() / "jianying_config.json"
+    with resource_lock("draft-project-cover:" + os.path.normcase(str(path))):
+        project = read_object(path)
+        covers = project.get("draft_cover_selections", {})
+        if not isinstance(covers, dict):
+            covers = {}
+        covers[track_id] = cover
+        project["draft_cover_selections"] = covers
+        write_json(path, project)
+    return {"saved": True}
+
+
 def schema():
     fields = []
     for key, label, kind, _, *choices in FIELDS:
@@ -140,13 +156,12 @@ def selected_track(preview, track_id):
 
 def dialog_info(workspace, video):
     project = read_object(workspace / "jianying_config.json")
-    defaults = default_settings()
+    global_settings = read_object(SETTINGS)
+    defaults = default_settings(global_settings)
     settings = dict(defaults)
     settings.update({key: project[key] for key, *_ in FIELDS if key in project and key not in ("install", "draft_root")})
     if str(settings["target_version"]) == "6.0.1":
         settings["target_version"] = "auto"
-    if project.get("use_default_audio"):
-        settings["audio_mode"] = "default"
     streams = audio_streams(video)
     profiles = [{"id": slot, "name": f'{int(slot):02d} · {profile["name"]}'}
                 for slot, profile in sorted(load_profiles().items(), key=lambda entry: int(entry[0]))
@@ -154,6 +169,7 @@ def dialog_info(workspace, video):
     return {"fields": schema(), "settings": settings, "streams": streams, "player_profiles": profiles,
             "defaults": {key: defaults[key] for key in DEFAULT_PARAMETERS}, "use_defaults": defaults["use_defaults"],
             "project_layout_mode": "classic_layout" in project,
+            "draft_cover_selections": project.get("draft_cover_selections", {}),
             "title": str(project.get("project_name_base") or video.stem),
             "track_id": project.get("preview_track_id", ""), "cover_image": project.get("cover_image", ""),
             "cover_mode": project.get("cover_mode", ""), "has_custom_cover": isinstance(project.get("custom_cover"), dict)}
@@ -280,26 +296,24 @@ def numeric(settings, key, minimum, maximum):
     return value
 
 
-def resolve_audio(workspace, video, streams, settings, selected, project):
+def resolve_audio(workspace, video, streams, settings, selected):
     from pipeline.audio_cache import ensure_source_audios, read_phase3_audio_labels
 
     mode = settings["audio_mode"]
     available = [int(stream["id"]) for stream in streams]
     tmp = workspace / "tmp"
     roles = {role: int(index) for index, role in read_phase3_audio_labels(video, tmp).items() if int(index) in available}
-    key = os.path.normcase(str(video))
-    manual = key in project.get("manual_audio_sources", [])
-    saved = project.get("audio_sources", {}).get(key)
-    saved = saved if isinstance(saved, list) and len(saved) == 2 and len(set(saved)) == 2 and all(i in available for i in saved) else None
     pair = [roles["游戏音"], roles["麦克风"]] if "游戏音" in roles and "麦克风" in roles else None
     outputs = []
     if mode == "auto":
-        if manual and saved:
-            outputs = list(zip(("游戏轨", "麦克风轨"), ("game", "player"), saved))
+        if pair:
+            # When stage 3 published both split roles and a mixed fallback,
+            # prefer the split pair so low-volume filtering can use the mic track.
+            outputs = list(zip(("游戏轨", "麦克风轨"), ("game", "player"), pair))
         elif "混合音轨" in roles:
             outputs = [("混合音轨", "mixed", roles["混合音轨"])]
-        elif pair or len(available) >= 2:
-            outputs = list(zip(("游戏轨", "麦克风轨"), ("game", "player"), pair or saved or available[:2]))
+        else:
+            raise ValueError("音频来源设为跟随阶段 3，但阶段 3 没有提供可用的游戏/麦克风分轨或混合轨记录。")
     elif mode == "split":
         raw = (selected.get("game"), selected.get("mic"))
         if not all(value in {str(i) for i in available} for value in raw) or raw[0] == raw[1]:
@@ -309,8 +323,12 @@ def resolve_audio(workspace, video, streams, settings, selected, project):
         if selected.get("mixed") not in {str(i) for i in available}:
             raise ValueError("请选择要使用的混合源音轨。")
         outputs = [("混合音轨", "mixed", int(selected["mixed"]))]
-    if not outputs:
+    elif mode == "default":
         return []
+    else:
+        raise ValueError(f"未知音频来源模式：{mode}")
+    if not outputs:
+        raise ValueError("音频来源参数没有解析出任何音轨，请检查前端传入的音频来源和源轨选择。")
     paths = ensure_source_audios(str(video), tmp, [item[2] for item in outputs])
     volumes = {"game": numeric(settings, "game_volume", 0, 200) / 100,
                "player": numeric(settings, "mic_volume", 0, 200) / 100} if len(outputs) == 2 else {"mixed": 1.0}
@@ -591,8 +609,7 @@ def export_draft(workspace, video, preview, track, request, progress=None):
     template = builder.create_blank_template(video, layout["layout_positions"], layout["subtitle_style"],
                                              fps=int(settings["fps"]), version_reference=version)
     notify("准备音轨与缓存")
-    audio = resolve_audio(workspace, video, audio_streams(video), settings, request.get("audio", {}),
-                          read_object(workspace / "jianying_config.json"))
+    audio = resolve_audio(workspace, video, audio_streams(video), settings, request.get("audio", {}))
     cut_dialogue = bool(settings["cut_dialogue_audio"] and any(item["role"] == "player" for item in audio))
     notify("组装画面、字幕和音频")
     draft, report = builder.build_content(
@@ -617,6 +634,8 @@ def handle(request, progress=None):
         raise FileNotFoundError(f"找不到主视频：{video}")
     if request["action"] == "info":
         return dialog_info(workspace, video)
+    if request["action"] == "save-cover-selection":
+        return save_project_cover(workspace, request.get("track_id", ""), request.get("cover"))
     if request["action"] == "preview-video-info":
         return preview_video_info(video)
     if request["action"] == "layout-frame":

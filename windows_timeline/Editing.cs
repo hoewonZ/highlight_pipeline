@@ -13,7 +13,7 @@ namespace WindowsTimeline;
 
 public partial class TimelineWindow
 {
-    private sealed record Field(string Label, string Value, string[]? Choices = null);
+    private sealed record Field(string Label, string Value, string[]? Choices = null, bool PlayerColor = false);
 
     private string[]? Form(string title, Field[] fields, string accept = "确定")
     {
@@ -29,12 +29,18 @@ public partial class TimelineWindow
         foreach (var field in fields)
         {
             panel.Children.Add(new TextBlock { Text = field.Label, Margin = new Thickness(0, 0, 0, 4) });
-            Control input;
+            FrameworkElement input;
             if (field.Choices != null)
             {
                 var item = new ComboBox { ItemsSource = field.Choices, SelectedItem = field.Value };
                 read.Add(() => item.SelectedItem?.ToString() ?? "");
                 input = item;
+            }
+            else if (field.PlayerColor)
+            {
+                var picker = new ColorField { Palette = "Player", Value = field.Value };
+                read.Add(() => picker.Value);
+                input = picker;
             }
             else
             {
@@ -847,10 +853,19 @@ public partial class TimelineWindow
     private void SplitPreviewDialogue(TimelineRow row, double? time)
     {
         var (min, max) = SplitBounds(row);
-        double suggested = Math.Clamp(Math.Round(SuggestedCut(row, time), 3), min, max);
-        var values = Form("分割预览对白", [new("分割点（原片秒数）", suggested.ToString("F3", CultureInfo.InvariantCulture))], "分割");
-        if (values != null)
-            SplitPreviewDialogueAt(row, ParseNumber(values[0]));
+        if (min > max)
+            return;
+        // Use the same in-timeline split cursor as scene splitting. The context-menu
+        // location is deliberately ignored: the current playhead is the initial cut.
+        double initial = Math.Clamp(Math.Round(cursor, 3), min, max);
+        Status.Text = "点击落刀，← → 微调 1 毫秒，Shift 加方向键微调 10 毫秒，Enter 确认，Esc 取消";
+        Chart.BeginSplit(min, max, initial, cut =>
+        {
+            if (busy || !allRows.Any(item => ReferenceEquals(item.Data, row.Data)) || CurrentPreview == null)
+                return;
+            try { SplitPreviewDialogueAt(row, Math.Round(cut, 3)); }
+            catch (InvalidOperationException error) { Status.Text = error.Message; }
+        });
     }
 
     private void SplitPreviewDialogueAt(TimelineRow row, double cut)
@@ -1032,7 +1047,11 @@ public partial class TimelineWindow
                 SetRange(row, time, row.End);
             else
                 SetRange(row, row.Start, time);
-            queue = [];
+            if (compactPicture.Count == 0)
+            {
+                queue = [];
+                UpdateSelectionControls();
+            }
             Status.Text = $"已调整预览边界 · {row.StartText} – {row.EndText} · Ctrl+S 保存";
         }
         catch (Exception ex) { Status.Text = ex.Message; }
@@ -1055,7 +1074,11 @@ public partial class TimelineWindow
             if (playing)
                 Pause();
             SetRange(row, row.Start + shift, row.End + shift);
-            queue = [];
+            if (compactPicture.Count == 0)
+            {
+                queue = [];
+                UpdateSelectionControls();
+            }
             Status.Text = $"已移动预览对白 · {row.StartText} – {row.EndText} · Ctrl+S 保存";
         }
         catch (Exception ex) { Status.Text = ex.Message; }
@@ -1269,7 +1292,7 @@ public partial class TimelineWindow
         {
             // Let WPF render the highlighted clips before opening the modal confirmation.
             response = Dispatcher.Invoke(() => MessageBox.Show(this,
-                $"从 {updates.Length} 条预览删除 {count} 个关联片段？可在受影响的预览轨中撤销。",
+                $"将在预览轨道库的 {updates.Length} 条受影响预览轨中，移除共 {count} 个与当前片段关联的预览片段。\n只移除片段，不会删除预览轨或预览文件；可在各受影响预览轨中撤销。",
                 Title, MessageBoxButton.YesNo, MessageBoxImage.Question), DispatcherPriority.Loaded);
         }
         finally
@@ -1304,13 +1327,6 @@ public partial class TimelineWindow
         CapturePreview(track);
         track["play_order"] = new JsonArray(order.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());
         RefreshRows();
-    }
-
-    private void EditPreviewText(TimelineRow row)
-    {
-        var values = Form("修改预览对白", [new("对白文字", row.Label)]);
-        if (values != null && StorePreviewDialogueText(row, values[0]))
-            RefreshRows();
     }
 
     private async void WriteBackText(TimelineRow row)
@@ -1411,7 +1427,8 @@ public partial class TimelineWindow
         if (pick == null)
             return;
         var player = players.FirstOrDefault(p => p.Str("name") == pick[0]);
-        var values = Form("设置玩家", [new("名称", player.Str("name")), new("颜色（#RRGGBB）", player.Str("color", "#185fa5"))]);
+        var values = Form("设置玩家", [new("名称", player.Str("name")),
+            new("玩家颜色", player.Str("color", "#185fa5"), PlayerColor: true)]);
         if (values == null)
             return;
         if (values[0].Length is 0 or > 80 || players.Any(p => p != player && p.Str("name") == values[0])
@@ -1425,6 +1442,7 @@ public partial class TimelineWindow
         }
         player["name"] = values[0];
         player["color"] = values[1].ToLowerInvariant();
+        RefreshRows();
         Status.Text = "玩家设置已修改，使用「保存」写入项目";
     }
 

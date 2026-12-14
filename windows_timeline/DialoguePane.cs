@@ -159,11 +159,81 @@ public partial class TimelineWindow
                 text = (TextBlock)element;
         }
         LocateCard(row);
-        if (e.ClickCount == 2 && row.IsPreview && !busy && text != null)
+        if (e.ClickCount == 2 && !busy && PreviewDialogueTrack(row) != null &&
+            text?.Parent is Grid grid && grid.Children.OfType<TextBox>().FirstOrDefault() is { } editor)
         {
             e.Handled = true;
-            EditLineSubtitle(row);
+            Pause();
+            text.Visibility = Visibility.Collapsed;
+            BeginInlineDialogueEdit(editor, row);
         }
+    }
+
+    private void EditTimelineDialogueText(TimelineRow row, Rect bounds)
+    {
+        if (busy || PreviewDialogueTrack(row) == null)
+            return;
+        Pause();
+        var point = Chart.TranslatePoint(bounds.TopLeft, SelectionOverlay);
+        var editor = new TextBox
+        {
+            MaxLength = 10000, Height = 25,
+            Width = Math.Clamp(bounds.Width, 130, Math.Max(130, SelectionOverlay.ActualWidth)),
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        editor.PreviewKeyDown += FinishDialogueCardEdit;
+        editor.LostKeyboardFocus += LeaveDialogueCardEdit;
+        Canvas.SetLeft(editor, Math.Clamp(point.X, 0, Math.Max(0, SelectionOverlay.ActualWidth - editor.Width)));
+        Canvas.SetTop(editor, Math.Clamp(point.Y, 0, Math.Max(0, SelectionOverlay.ActualHeight - editor.Height)));
+        SelectionOverlay.Children.Add(editor);
+        BeginInlineDialogueEdit(editor, row);
+    }
+
+    private static void BeginInlineDialogueEdit(TextBox editor, TimelineRow row)
+    {
+        editor.Text = row.Label;
+        editor.Tag = row;
+        editor.Visibility = Visibility.Visible;
+        editor.Focus();
+        editor.SelectAll();
+    }
+
+    private void FinishDialogueCardEdit(object sender, KeyEventArgs e)
+    {
+        if (sender is TextBox editor && e.Key is Key.Enter or Key.Escape)
+        {
+            e.Handled = true;
+            CompleteInlineDialogueEdit(editor, e.Key == Key.Enter);
+        }
+    }
+
+    private void LeaveDialogueCardEdit(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is TextBox editor)
+            CompleteInlineDialogueEdit(editor, true);
+    }
+
+    private void CompleteInlineDialogueEdit(TextBox editor, bool commit)
+    {
+        if (editor.Tag is not TimelineRow row)
+            return;
+        editor.Tag = null;
+        if (editor.Parent is Canvas canvas)
+            canvas.Children.Remove(editor);
+        else if (editor.Parent is Grid grid)
+        {
+            editor.Visibility = Visibility.Collapsed;
+            foreach (var text in grid.Children.OfType<TextBlock>())
+                text.Visibility = Visibility.Visible;
+        }
+        if (!commit || busy || PreviewDialogueTrack(row) == null)
+            return;
+        try
+        {
+            if (StorePreviewDialogueText(row, editor.Text.Trim()))
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(RefreshRows));
+        }
+        catch (InvalidOperationException error) { Status.Text = error.Message; }
     }
 
     private void ChooseDialogueForMenu(object sender, MouseButtonEventArgs e)

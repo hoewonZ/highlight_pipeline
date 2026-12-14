@@ -186,10 +186,16 @@
   .playerBadge{display:inline-flex;align-items:center;gap:4px;font-size:12px;max-width:100%;min-width:0}
   .playerBadge .playerName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .playerBadge select{flex-shrink:0;width:76px;max-width:60%;min-width:0;font-size:inherit}
-  .playerColorControl{position:relative;display:inline-flex;flex-shrink:0}
-  .playerColorControl:focus-within{outline:2px solid var(--accent);outline-offset:1px}
-  .playerColorControl input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+  .playerColorControl{display:inline-flex;align-items:center;gap:4px;flex-shrink:0}
+  .playerColorControl input[type=color]{width:23px;height:22px;padding:1px;cursor:pointer}
   .playerColorControl img{width:100%;height:100%;object-fit:contain}
+  .quickColors{display:inline-flex;gap:3px;align-items:center;vertical-align:middle}
+  .quickColors button{width:22px;height:22px;padding:0;border:1px solid #64748b;border-radius:4px;background:var(--swatch);cursor:pointer}
+  .quickColors button[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:1px}
+  .playerColorControl .quickColors button{width:14px;height:18px}
+  #lineStyleSample{height:102px;position:relative;overflow:hidden;background:#20242e;color:white;border-radius:5px}
+  #lineStyleSampleText{position:absolute;max-width:90%;transform:translate(-50%,-50%);text-align:center;
+    overflow-wrap:anywhere;white-space:pre-wrap;font-weight:600;paint-order:stroke fill}
   .playerAvatar{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;
     border:1px solid #0002;font-weight:700;font-size:12px;color:var(--avatar-ink);background:var(--avatar-color);padding:0;flex-shrink:0}
   button.playerAvatar:hover{outline:2px solid var(--avatar-color);outline-offset:2px}
@@ -483,10 +489,13 @@
   <small>浏览器不会读取本机绝对路径。填写目标电脑字体路径用于草稿导出；选取字体文件仅供当前页面预览，不写入项目。留空沿用默认。</small>
   <fieldset>
     <label>字号（1–100）<input id="lineSubtitleSize" type="number" min="1" max="100" step="0.001"></label>
-    <label>颜色（#RRGGBB）<input id="lineSubtitleColor" placeholder="#FFD54F" maxlength="7"></label>
+    <div><label for="lineSubtitleColor">颜色</label> <input id="lineSubtitleColor" aria-label="字幕颜色" placeholder="#FFD54F" maxlength="7"></div>
+    <div><label for="lineSubtitleStroke">描边颜色</label> <input id="lineSubtitleStroke" aria-label="字幕描边颜色" placeholder="#19120E" maxlength="7"></div>
+    <label>描边宽度（0–100）<input id="lineSubtitleStrokeWidth" type="number" min="0" max="100" step="1"></label>
     <label>水平位置（0–100%）<input id="lineSubtitleX" type="number" min="0" max="100" step="0.001"></label>
     <label>垂直位置（0–100%）<input id="lineSubtitleY" type="number" min="0" max="100" step="0.001"></label>
   </fieldset>
+  <div id="lineStyleSample" aria-label="字幕效果预览"><div id="lineStyleSampleText"></div></div>
   <p id="lineSubtitleError" role="alert" hidden></p>
   <div id="lineSubtitleActions">
     <button type="button" id="resetLineSubtitle">恢复默认样式</button>
@@ -1475,6 +1484,7 @@ function initApp(){
       if(style.color)caption.style.color=style.color;
       if(style.size!==undefined)
         caption.style.fontSize='max(1px,'+(style.size*6*.5563504229830236*100/Math.max(1,video.videoHeight))+'cqh)';
+      applyCaptionStroke(caption,style);
       const face=lineSubtitleFonts.get(style.font_path);
       if(face)caption.style.fontFamily='"'+face.family+'", sans-serif';
     }
@@ -2235,6 +2245,32 @@ function initApp(){
       badge.onclick=e=>{e.preventDefault();e.stopPropagation();action();};}
     return badge;
   }
+  function addQuickColors(input,palette){
+    const colors={
+      text:['#FFFFFF','#FFD54F','#FF595E','#77CFFF'],
+      stroke:['#19120E','#FFFFFF','#26345D','#7C2331'],
+      player:['#185FA5','#D85A30','#0F8068','#8052B8']
+    }[palette];
+    if(input.previousElementSibling?.classList.contains('quickColors'))input.previousElementSibling.remove();
+    const row=el('span','quickColors');
+    for(const color of colors){
+      const button=el('button');button.type='button';
+      button.title=color;button.setAttribute('aria-label','选择颜色 '+color);
+      button.style.setProperty('--swatch',color);
+      button.onclick=()=>{
+        input.value=color;
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        if(input.type==='color')input.dispatchEvent(new Event('change',{bubbles:true}));
+      };
+      row.append(button);
+    }
+    const refresh=()=>[...row.children].forEach((button,i)=>
+      button.setAttribute('aria-pressed',String(input.value.toUpperCase()===colors[i])));
+    input.addEventListener('input',refresh,{signal:timelineEvents.signal});
+    input.before(row);
+    refresh();
+    return refresh;
+  }
   const globalPlayerIds=new Map();
   function availablePlayers(){
     const players=speechDocument.players.slice();
@@ -2293,6 +2329,10 @@ function initApp(){
       }
       const picker=el('input');picker.type='color';picker.value=validPlayerColor(player.color)||'#185fa5';
       picker.title='修改 '+player.name+' 的颜色';picker.setAttribute('aria-label',picker.title);
+      picker.oninput=()=>{
+        avatar.style.setProperty('--avatar-color',picker.value);
+        avatar.style.setProperty('--avatar-ink',avatarInk(picker.value));
+      };
       picker.onchange=()=>{
         const local=registerAvailablePlayer(player.id);if(!local)return;
         local.color=picker.value;dialogueDirty=true;
@@ -2300,6 +2340,7 @@ function initApp(){
         dialogueStatus();renderDialogues();
       };
       const colorControl=el('span','playerColorControl');colorControl.append(avatar,picker);
+      addQuickColors(picker,'player');
       label.append(colorControl,name);
       if(groupNames.length){
         const assigned=groupNames.filter(group=>bindings[group]===player.id);
@@ -2524,6 +2565,7 @@ function initApp(){
   $('addPlayer').onclick=async event=>{
     const dialog=$('playerDialog'),input=$('playerName');input.value='';dialog.returnValue='cancel';
     $('playerColor').value=['#185fa5','#d85a30','#0f8068','#8052b8'][speechDocument.players.length%4];
+    refreshPlayerColors();
     showAnchoredDialog(dialog,event.currentTarget);input.focus();
     await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
     if(dialog.returnValue!=='apply')return;const name=input.value.trim();if(!name)return;
@@ -3851,23 +3893,54 @@ function initApp(){
   };
   const lineSubtitleDialog=$('lineSubtitleDialog'),lineSubtitleForm=$('lineSubtitleForm');
   const lineSubtitleFields={font_path:$('lineSubtitleFontPath'),size:$('lineSubtitleSize'),
-    color:$('lineSubtitleColor'),x:$('lineSubtitleX'),y:$('lineSubtitleY')};
+    color:$('lineSubtitleColor'),stroke_color:$('lineSubtitleStroke'),stroke_width:$('lineSubtitleStrokeWidth'),
+    x:$('lineSubtitleX'),y:$('lineSubtitleY')};
+  const refreshLineColors=addQuickColors(lineSubtitleFields.color,'text');
+  const refreshLineStroke=addQuickColors(lineSubtitleFields.stroke_color,'stroke');
+  const refreshPlayerColors=addQuickColors($('playerColor'),'player');
   const lineSubtitleText=$('lineSubtitleText'),lineSubtitleError=$('lineSubtitleError');
   const lineSubtitleFontFile=$('lineSubtitleFontFile');
   let lineSubtitleTarget=null;
+  function applyCaptionStroke(caption,style){
+    const width=style.stroke_width??(style.stroke_color?40:0);
+    caption.style.webkitTextStroke=width>0?(Math.max(.023,width/500)+'em '+(style.stroke_color||'#19120E')):'';
+    caption.style.paintOrder='stroke fill';
+  }
+  function lineSubtitleValues(){
+    return Object.fromEntries(Object.entries(lineSubtitleFields).map(([key,input])=>[key,input.value]));
+  }
+  function renderLineStyleSample(){
+    let style;
+    try{style=parseLineSubtitle(lineSubtitleValues())||{};}catch{return;}
+    const sample=$('lineStyleSampleText');
+    sample.textContent=lineSubtitleText.value||'字幕预览';
+    sample.style.left=(style.x??50)+'%';
+    sample.style.top=(style.y??75)+'%';
+    sample.style.color=style.color||'#FFFFFF';
+    sample.style.fontSize=Math.max(8,(style.size??15)*1.15)+'px';
+    applyCaptionStroke(sample,style);
+  }
+  lineSubtitleForm.addEventListener('input',event=>{
+    if(event.target===lineSubtitleFields.stroke_color&&event.target.value&&
+       lineSubtitleFields.stroke_width.value!==''&&Number(lineSubtitleFields.stroke_width.value)===0)
+      lineSubtitleFields.stroke_width.value='40';
+    renderLineStyleSample();
+  },{signal:timelineEvents.signal});
   function parseLineSubtitle(values){
     const style={};
-    for(const [key,label,min,max] of [['size','字号',1,100],['x','水平位置',0,100],['y','垂直位置',0,100]]){
+    for(const [key,label,min,max] of [['size','字号',1,100],['x','水平位置',0,100],['y','垂直位置',0,100],['stroke_width','描边宽度',0,100]]){
       const raw=String(values[key]??'').trim();
       if(!raw)continue;
       const value=Number(raw);
       if(!Number.isFinite(value)||value<min||value>max)throw new Error(label+'必须在 '+min+'–'+max+' 之间');
       style[key]=value;
     }
-    const color=String(values.color??'').trim();
-    if(color){
-      if(!/^#[0-9a-f]{6}$/i.test(color))throw new Error('颜色格式为 #RRGGBB，例如 #FFD54F');
-      style.color=color.toUpperCase();
+    for(const key of ['color','stroke_color']){
+      const color=String(values[key]??'').trim();
+      if(color){
+        if(!/^#[0-9a-f]{6}$/i.test(color))throw new Error('颜色格式为 #RRGGBB，例如 #FFD54F');
+        style[key]=color.toUpperCase();
+      }
     }
     const fontPath=String(values.font_path??'').trim();
     if(fontPath){
@@ -3899,6 +3972,7 @@ function initApp(){
     for(const [field,input] of Object.entries(lineSubtitleFields))input.value=item.subtitle_override?.[field]??'';
     lineSubtitleFontFile.value='';
     lineSubtitleError.hidden=true;
+    refreshLineColors();refreshLineStroke();renderLineStyleSample();
     showAnchoredDialog(lineSubtitleDialog,lineSubtitleTarget.location);
   }
   $('cancelLineSubtitle').onclick=()=>lineSubtitleDialog.close('cancel');
@@ -3906,6 +3980,7 @@ function initApp(){
   $('resetLineSubtitle').onclick=()=>{
     for(const input of Object.values(lineSubtitleFields))input.value='';
     lineSubtitleFontFile.value='';lineSubtitleError.hidden=true;
+    refreshLineColors();refreshLineStroke();renderLineStyleSample();
   };
   lineSubtitleDialog.onclose=()=>{if(!lineSubtitleDialog.open)lineSubtitleTarget=null;};
   lineSubtitleForm.onsubmit=async event=>{
@@ -3916,7 +3991,7 @@ function initApp(){
     lineSubtitleError.hidden=true;
     const selectedFont=lineSubtitleFontFile.files[0],buttons=[...lineSubtitleForm.querySelectorAll('button[type=submit]')];
     try{
-      const style=parseLineSubtitle(Object.fromEntries(Object.entries(lineSubtitleFields).map(([key,input])=>[key,input.value])));
+      const style=parseLineSubtitle(lineSubtitleValues());
       let face=null;
       if(selectedFont){
         if(!style?.font_path)throw new Error('选取浏览器预览字体时，也请填写导出用字体路径');
@@ -4722,8 +4797,8 @@ function initApp(){
     });
     const names=[...new Set(linked.map(({track})=>track.name))];
     const dialogueCount=linked.filter(({item})=>item.track==='voice').length;
-    $('deleteAssociationMessage').textContent='将在 '+names.join('、')+' 中删除 '+linked.length+' 个关联片段'+
-      (dialogueCount?'（含 '+dialogueCount+' 个对话片段）':'')+'。';
+    $('deleteAssociationMessage').textContent='将在预览轨道库的 '+names.length+' 条受影响预览轨（'+names.join('、')+'）中，移除共 '+linked.length+' 个与当前片段关联的预览片段'+
+      (dialogueCount?'（含 '+dialogueCount+' 个对话片段）':'')+'。只移除片段，不会删除预览轨或预览文件；可在各受影响预览轨中撤销。';
     const dialog=$('deleteAssociationDialog');dialog.returnValue='cancel';
     dialog.showModal();positionNear(dialog,anchorPosition);
     const result=await new Promise(resolve=>dialog.addEventListener('close',()=>resolve(dialog.returnValue),{once:true}));

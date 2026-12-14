@@ -179,7 +179,8 @@
                     <Button DockPanel.Dock="Top" HorizontalAlignment="Right" Margin="0,0,0,4" Content="事件类型" Click="ChooseScoreTypes"/>
                     <local:EventScoreSurface x:Name="ScoreChart"/>
                 </DockPanel>
-                <Border Grid.Column="1" Background="#10141B" ClipToBounds="True">
+                <Border x:Name="VideoPreview" Grid.Column="1" Background="#10141B" ClipToBounds="True"
+                        PreviewMouseWheel="WheelOnVideoPreview">
                     <Grid>
                       <Grid Background="Transparent" MouseLeftButtonDown="VideoClick">
                         <TextBlock x:Name="VideoPlaceholder" Text="视频预览" Foreground="#A6B2C5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -275,13 +276,65 @@
                 </ControlTemplate></GridSplitter.Template>
             </GridSplitter>
             <DockPanel x:Name="TimelinePanel" Grid.Row="2" Background="Transparent" PreviewMouseWheel="WheelOnTimelinePanel">
+                <Border x:Name="LineStylePanel" DockPanel.Dock="Top" Background="#EDF3FA"
+                        BorderBrush="#C6D6E8" BorderThickness="0,0,0,1" Padding="8,5" Visibility="Collapsed">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,3">
+                            <TextBlock DockPanel.Dock="Left" Text="单句字幕样式" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="LineStyleCaption" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                        <WrapPanel>
+                            <Button x:Name="LineFontButton" Content="字体：默认" Click="PickLineFont" MaxWidth="160"/>
+                            <Button Content="×" Tag="font_path" Click="ResetLineStyleField" Padding="4,0"
+                                    ToolTip="恢复默认字体" AutomationProperties.Name="恢复默认字体"/>
+                            <TextBlock Text="字号" VerticalAlignment="Center" Margin="4,0"/>
+                            <Slider x:Name="LineSize" Width="76" Minimum="1" Maximum="100" SmallChange="1" LargeChange="5"
+                                    IsMoveToPointEnabled="True" ValueChanged="LineStyleSliderChanged" Tag="size" AutomationProperties.Name="字幕字号"/>
+                            <Button x:Name="LineSizeValue" Tag="size" Click="ResetLineStyleField" Width="42" Padding="0"
+                                    ToolTip="恢复默认字号" AutomationProperties.Name="恢复默认字号"/>
+                            <TextBlock Text="颜色" VerticalAlignment="Center" Margin="4,0"/>
+                            <local:ColorField x:Name="LineColor" AllowEmpty="True" ValueChanged="LineColorChanged"/>
+                        </WrapPanel>
+                        <WrapPanel Margin="0,4,0,0">
+                            <TextBlock Text="描边颜色" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <local:ColorField x:Name="LineOutline" Palette="Outline" AllowEmpty="True" ValueChanged="LineColorChanged"/>
+                            <TextBlock Text="宽度" VerticalAlignment="Center" Margin="6,0,4,0"/>
+                            <Slider x:Name="LineOutlineWidth" Width="76" Minimum="0" Maximum="100" SmallChange="1" LargeChange="5"
+                                    IsMoveToPointEnabled="True" ValueChanged="LineStyleSliderChanged" Tag="stroke_width" AutomationProperties.Name="字幕描边宽度"/>
+                            <Button x:Name="LineOutlineWidthValue" Tag="stroke_width" Click="ResetLineStyleField" Width="42" Padding="0"
+                                    ToolTip="恢复默认描边宽度" AutomationProperties.Name="恢复默认描边宽度"/>
+                        </WrapPanel>
+                        <WrapPanel Margin="0,4,0,0">
+                            <TextBlock Text="左 ↔ 右" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <Slider x:Name="LineX" Width="76" Minimum="0" Maximum="100" SmallChange="1" LargeChange="5"
+                                    IsMoveToPointEnabled="True" ValueChanged="LineStyleSliderChanged" Tag="x" AutomationProperties.Name="字幕左右位置"/>
+                            <Button x:Name="LineXValue" Tag="x" Click="ResetLineStyleField" Width="42" Padding="0"
+                                    ToolTip="恢复默认左右位置" AutomationProperties.Name="恢复默认左右位置"/>
+                            <TextBlock Text="上 ↔ 下" VerticalAlignment="Center" Margin="4,0"/>
+                            <Slider x:Name="LineY" Width="76" Minimum="0" Maximum="100" SmallChange="1" LargeChange="5"
+                                    IsMoveToPointEnabled="True" ValueChanged="LineStyleSliderChanged" Tag="y" AutomationProperties.Name="字幕上下位置"/>
+                            <Button x:Name="LineYValue" Tag="y" Click="ResetLineStyleField" Width="42" Padding="0"
+                                    ToolTip="恢复默认上下位置" AutomationProperties.Name="恢复默认上下位置"/>
+                            <Button Content="恢复默认" Click="ResetLineStyle"/>
+                            <Button x:Name="ApplyLineStyleButton" Content="应用" Click="ApplyLineStyle"/>
+                            <Button Content="应用并保存" Click="SaveLineStyle"
+                                    IsEnabled="{Binding IsEnabled, ElementName=ApplyLineStyleButton}"/>
+                            <Button Content="取消" Click="CancelLineStyle"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LineStyleError" Foreground="#A12F23" Visibility="Collapsed"/>
+                    </StackPanel>
+                </Border>
                 <Border DockPanel.Dock="Top" Background="#F3F3F3" BorderBrush="#DDDFE3" BorderThickness="0,0,0,1">
-                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                        <StackPanel Orientation="Horizontal" Margin="7,4">
-                            <ComboBox x:Name="Track" Width="135" DisplayMemberPath="Name" SelectionChanged="ChangeView"/>
-                            <CheckBox x:Name="ShowSource" Margin="0,0,7,0" VerticalAlignment="Center" Content="显示原始轨道"
+                    <DockPanel LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="7,4,0,4">
+                            <ComboBox x:Name="Track" Width="135" DisplayMemberPath="Name" SelectionChanged="ChangeView"
+                                      ToolTip="选择时间轴显示的原始轨道或预览轨道"/>
+                            <CheckBox x:Name="ShowSource" Margin="7,0" VerticalAlignment="Center" Content="显示原始轨道"
                                       Checked="ChangeSourceOverlay" Unchecked="ChangeSourceOverlay"/>
                             <Button Content="分类" Click="ChooseCategories"/>
+                        </StackPanel>
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel Orientation="Horizontal" Margin="7,4">
                             <CheckBox x:Name="Compact" Margin="0,0,7,0" VerticalAlignment="Center" Content="紧凑模式"
                                       Checked="ChangeCompact" Unchecked="ChangeCompact"/>
                             <ComboBox x:Name="Speed" Width="55" SelectionChanged="ChangeSpeed" SelectedIndex="2" ToolTip="播放倍速">
@@ -309,12 +362,14 @@
                                         Style="{StaticResource SaveStatusButton}" Tag="{Binding IsModified}"/>
                                 <Button x:Name="UndoActivePreviewButton" Content="撤销" Click="UndoLibraryTrack" ToolTip="撤销当前预览轨的上一次修改"/>
                             </StackPanel>
-                        </StackPanel>
-                    </ScrollViewer>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
                 </Border>
                 <CheckBox x:Name="ShowEventScores" Visibility="Collapsed" Checked="ChangeSourceOverlay" Unchecked="ChangeSourceOverlay"/>
                 <ScrollBar x:Name="TimelinePan" DockPanel.Dock="Bottom" Orientation="Horizontal" Height="16"
                            ValueChanged="MoveTimelineScrollbar"
+                           ToolTip="左右滚轮或 Shift + 滚轮可横向浏览时间轴"
                            AutomationProperties.Name="时间轴水平滚动"/>
                 <Grid x:Name="TimelineViewport">
                 <ScrollViewer x:Name="TimelineScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -468,7 +523,7 @@
                                                 <TextBlock Text="{Binding DialogueRole}" Foreground="{Binding Ink}" FontWeight="SemiBold"/>
                                             </Border>
                                             <Button Padding="3,0" MinHeight="20" Margin="0,0,7,0" Content="{Binding DialogueTime}" Click="LocateDialogueCard" ToolTip="定位到此句"/>
-                                            <Button Content="样式…" Click="EditCardSubtitle" Margin="0,0,7,0" Padding="3,0" MinHeight="20">
+                                            <Button Content="样式" Click="EditCardSubtitle" Margin="0,0,7,0" Padding="3,0" MinHeight="20">
                                                 <Button.Style>
                                                     <Style TargetType="Button">
                                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -484,7 +539,9 @@
                                         </WrapPanel>
                                         <Grid Margin="0,4,0,4">
                                             <TextBlock Text="{Binding Label}" TextWrapping="Wrap" FontSize="14"
-                                                       ToolTip="单击定位，双击编辑预览对白的文字与样式"/>
+                                                       ToolTip="单击定位，双击原位编辑预览对白"/>
+                                            <TextBox Visibility="Collapsed" TextWrapping="Wrap" FontSize="14" MaxLength="10000"
+                                                     PreviewKeyDown="FinishDialogueCardEdit" LostKeyboardFocus="LeaveDialogueCardEdit"/>
                                         </Grid>
                                         <WrapPanel>
                                             <ItemsControl ItemsSource="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}">

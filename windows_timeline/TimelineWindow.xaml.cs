@@ -97,7 +97,7 @@ public partial class TimelineWindow : Window
                 AddToPreview([row], target: target);
         };
         Chart.ContextClip += OpenTimelineContext;
-        Chart.EditDialogueSubtitle += EditLineSubtitle;
+        Chart.EditDialogueText += EditTimelineDialogueText;
         Chart.EditOffsetPoint += OpenOffsetEditor;
         Chart.VerticalPan += offset => TimelineScroll.ScrollToVerticalOffset(Math.Clamp(offset, 0, TimelineScroll.ScrollableHeight));
         Chart.LanePlaybackRequested += PlayLane;
@@ -149,8 +149,24 @@ public partial class TimelineWindow : Window
         finally { busy = false; }
     }
 
-    private bool CanDiscard() => dirty.Count == 0 || MessageBox.Show(this,
-        "当前有未保存的修改。放弃修改并继续？", Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+    private bool CanDiscard()
+    {
+        // Undo and edit-then-revert paths can leave a stale dirty marker. Decide
+        // from the actual in-memory documents and their last-saved snapshots.
+        SetDirtyState("scenes", !JsonNode.DeepEquals(Scenes, savedScenes));
+        SetDirtyState("voice", !JsonNode.DeepEquals(Speech, savedSpeech));
+        SetDirtyState("previews", !JsonNode.DeepEquals(previews, savedPreviews));
+        return dirty.Count == 0 || MessageBox.Show(this,
+            "当前有未保存的修改。放弃修改并继续？", Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+    }
+
+    private void SetDirtyState(string key, bool modified)
+    {
+        if (modified)
+            dirty.Add(key);
+        else
+            dirty.Remove(key);
+    }
 
     private async void OpenPipeline(object sender, RoutedEventArgs e)
     {
@@ -416,6 +432,8 @@ public partial class TimelineWindow : Window
         double vertical = viewport?.VerticalOffset ?? 0, horizontal = viewport?.HorizontalOffset ?? 0;
         displayedRowsView = ViewKey;
         var preview = CurrentPreview;
+        if (lineStyleRow is { } styled && !ReferenceEquals(PreviewDialogueTrack(styled), lineStyleTrack))
+            CloseLineStyle();
         var source = preview == null || ShowSource.IsChecked == true || ShowEventScores.IsChecked == true
             ? SourceRows().Where(row => preview == null
                 ? ViewKey == "all" || row.Kind == ViewKey || ShowEventScores.IsChecked == true && row.Kind == "events"
@@ -491,11 +509,19 @@ public partial class TimelineWindow : Window
         RefreshDialogueCards();
         RefreshLibrary();
         RefreshScores();
-        Chart.Display(filtered, Duration, Compact.IsChecked == true && activePreview != null
-            ? Picture(allRows.Where(row => row.IsPreview), activePreview) : [],
+        compactPicture = Compact.IsChecked == true && activePreview != null
+            ? Picture(allRows.Where(row => row.IsPreview), activePreview) : [];
+        if (Compact.IsChecked == true && compactPicture.Count == 0 && activePreview != null)
+        {
+            updating = true;
+            Compact.IsChecked = false;
+            updating = false;
+        }
+        Chart.Display(filtered, Duration, compactPicture,
             activePreview != null && ShowSource.IsChecked == true,
             activePreview != null && HasSync ? AudioWindows(0, Duration).ToArray() : [], activePreview != null);
         Chart.Select(Rows.SelectedItems.OfType<TimelineRow>());
+        RefreshCompactPlayback();
         UpdateSelectionControls();
         Chart.SetOffsetMarkers(previews.Objects("audio_sync_points").Select(item => (long)item.Num("time_ms")).ToArray());
         PlaceFitButton();
@@ -678,7 +704,7 @@ public partial class TimelineWindow : Window
 
     private void SeekChart(double time, TimelineRow? row)
     {
-        if (activeLane != null)
+        if (activeLane != null || compactPlaybackRanges != null)
         {
             int index = Array.FindIndex(queue, range => range.Start <= time && time < range.End);
             if (index >= 0)
@@ -726,12 +752,16 @@ public partial class TimelineWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        if (Keyboard.FocusedElement is TextBox { Tag: TimelineRow } && e.Key is Key.Enter or Key.Escape)
+            return;
         if (e.Key == Key.S && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
             SaveCurrent(sender, e);
         else if (e.Key == Key.Z && Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && Keyboard.FocusedElement is not TextBox)
             Undo(sender, e);
         else if (e.Key == Key.Space && Keyboard.FocusedElement is not (TextBox or Button or ComboBoxItem))
             TogglePlayback(sender, e);
+        else if (e.Key == Key.Escape && LineStylePanel.IsKeyboardFocusWithin)
+            CloseLineStyle();
         else if (e.Key == Key.Escape && Chart.CancelClipEdit())
             e.Handled = true;
         else if (e.Key == Key.Escape && Chart.Splitting)

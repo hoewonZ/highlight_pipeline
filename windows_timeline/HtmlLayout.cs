@@ -190,19 +190,16 @@ public partial class TimelineWindow
 
     private void RefreshScores()
     {
-        var all = events.Objects("events").Where(item =>
-                item["scoring"] is JsonObject score && score.Num("total", score.Num("final", -1)) >= 0)
-            .Select(item => (Time: item.Num("start"), Score: item["scoring"].Num("total", item["scoring"].Num("final")), Type: ScoreType(item)))
-            .ToArray();
-        ScoreArea.Visibility = !fullscreen && all.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var clips = CurrentPreview.Objects("clips").Where(item => item.Str("track") == "scenes")
-            .Select(item => (item.Num("start"), item.Num("end"))).ToArray();
-        ScoreChart.Display(all.Where(point => scoreTypes == null || scoreTypes.Contains(point.Type))
-            .Select(point => (point.Time, point.Score, point.Type,
-                clips.Any(clip => point.Time >= clip.Item1 && point.Time < clip.Item2))).ToArray(), Duration);
+        var points = EventScorePoint.Read(events);
+        ScoreArea.Visibility = !fullscreen && points.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var picture = Picture(allRows.Where(row => row.IsPreview), CurrentPreview);
+        ScoreChart.Display(points.Select(point => point with
+        {
+            Visible = scoreTypes == null || scoreTypes.Contains(point.Type),
+            Included = picture.Any(part => point.Start < part.SourceEnd &&
+                (point.Start == point.End ? point.Start >= part.Start : point.End > part.Start))
+        }).ToArray(), EventScorePoint.ColorOrder(events, points));
     }
-
-    private static string ScoreType(JsonObject item) => item.Str("type", item.Str("category", "unknown"));
 
     private bool syncingTimelineScrollbar;
 
@@ -222,7 +219,7 @@ public partial class TimelineWindow
     private void MoveTimelineScrollbar(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (!syncingTimelineScrollbar)
-            Chart?.SetHorizontalOffset(e.NewValue);
+            Chart?.PanToHorizontalOffset(e.NewValue);
     }
 
     private void WheelOnTimelinePanel(object sender, MouseWheelEventArgs e)
@@ -230,6 +227,15 @@ public partial class TimelineWindow
         Point point = e.GetPosition(TimelineViewport);
         ApplyTimelineWheel(point, e.Delta, Keyboard.Modifiers);
         e.Handled = true;
+    }
+
+    private void WheelOnVideoPreview(object sender, MouseWheelEventArgs e)
+    {
+        if (TimelinePanel.IsVisible && session != null && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            Chart.ScrollHorizontally(-e.Delta);
+            e.Handled = true;
+        }
     }
 
     private void ApplyTimelineWheel(Point viewportPoint, int delta, ModifierKeys modifiers)
@@ -283,21 +289,24 @@ public partial class TimelineWindow
 
     private void AttachTimelineMouseHook()
     {
-        if (PresentationSource.FromVisual(this) is HwndSource source)
+        if (HwndSource.FromHwnd(new WindowInteropHelper(this).Handle) is { } source)
             source.AddHook((IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled) =>
             {
                 const int MouseHorizontalWheel = 0x020E;
-                if (message != MouseHorizontalWheel)
+                if (message != MouseHorizontalWheel || !TimelinePanel.IsVisible || session == null)
                     return IntPtr.Zero;
 
                 long position = lParam.ToInt64();
                 var screenPoint = new Point(unchecked((short)position), unchecked((short)(position >> 16)));
-                if (new Rect(TimelinePanel.RenderSize).Contains(TimelinePanel.PointFromScreen(screenPoint)))
+                if (IsOver(TimelinePanel) || IsOver(VideoPreview))
                 {
                     Chart.ScrollHorizontally(unchecked((short)(wParam.ToInt64() >> 16)));
                     handled = true;
                 }
                 return IntPtr.Zero;
+
+                bool IsOver(FrameworkElement element) =>
+                    element.IsVisible && new Rect(element.RenderSize).Contains(element.PointFromScreen(screenPoint));
             });
     }
 
@@ -313,10 +322,9 @@ public partial class TimelineWindow
 
     private void ChooseScoreTypes(object sender, RoutedEventArgs e)
     {
-        var types = events.Objects("events").Where(item => item["scoring"] is JsonObject)
-            .Select(ScoreType).Distinct().Order().ToArray();
+        var types = EventScorePoint.Read(events).Select(point => point.Type).Distinct().ToArray();
         var choices = types.Select(type =>
-            ((scoreTypes == null || scoreTypes.Contains(type) ? "✓ " : "　") + type, (RoutedEventHandler)((_, _) =>
+            ((scoreTypes == null || scoreTypes.Contains(type) ? "✓ " : "　") + EventScorePoint.TypeName(type), (RoutedEventHandler)((_, _) =>
             {
                 scoreTypes ??= types.ToHashSet();
                 if (!scoreTypes.Remove(type))

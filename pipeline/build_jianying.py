@@ -509,6 +509,13 @@ def merge_subtitle_style(raw: dict | None) -> dict:
     if style['size'] <= 0:
         raise ValueError('字幕字号必须大于 0')
     style['color'] = _normalize_color(style.get('color'))
+    if 'stroke_color' in style:
+        _normalize_color(style['stroke_color'])
+    if 'stroke_width' in style:
+        width = float(style['stroke_width'])
+        if not 0 <= width <= 100:
+            raise ValueError('字幕描边宽度必须在 0 到 100 之间')
+        style['stroke_width'] = width
     effect_id = str(style.get('effect_style_id') or '')
     style['effect_style_id'] = effect_id
     if effect_id and not style.get('effect_style_path'):
@@ -600,6 +607,8 @@ def apply_line_subtitle_override(material, rich, line_position, template_clip, o
         solid['color'] = _normalize_color(override['color'])
         material['text_color'] = override['color'].lower()
         material['use_effect_default_color'] = False
+    if 'stroke_color' in override or 'stroke_width' in override:
+        set_text_stroke(slot, material, override)
     if 'x' not in override and 'y' not in override:
         return line_position
     position = deepcopy(line_position or {})
@@ -609,6 +618,20 @@ def apply_line_subtitle_override(material, rich, line_position, template_clip, o
     if 'y' in override:
         transform['y'] = 1 - override['y'] / 50
     return position
+
+
+def set_text_stroke(slot, material, style):
+    previous = (slot.get('strokes') or [{}])[0]
+    solid = previous.get('content', {}).get('solid', {})
+    color = _normalize_color(style.get('stroke_color', solid.get('color', '#19120E')))
+    width = style['stroke_width'] * .002 if 'stroke_width' in style else previous.get('width') or .08
+    slot.pop('effectStyle', None)
+    slot['strokes'] = [{'content': {'solid': {'alpha': 1.0, 'color': color}}, 'width': width}] if width else []
+    material['border_color'] = '#' + ''.join(f'{round(channel * 255):02x}' for channel in color) if width else ''
+    material['border_width'] = width
+    material['border_alpha'] = 1.0 if width else 0.0
+    flags = material.get('check_flag', 7)
+    material['check_flag'] = flags | 8 if width else flags & ~8
 
 
 def create_blank_template(video_path: str | Path, layout_positions: dict | None = None,
@@ -705,7 +728,7 @@ def build_content(template: dict, preview: dict, track_id: str | None = None,
             raise ValueError('低音量阈值必须在 -120–0 dBFS 之间。')
         if not any(t.get('role') == 'player' for t in audio_tracks) or not any(
                 t.get('role') == 'game' for t in audio_tracks):
-            raise ValueError('低音量对话筛选需要独立的游戏轨和玩家轨，请取消“使用默认音轨”。')
+            raise ValueError('低音量对话筛选需要独立的游戏轨和麦克风轨，请在音频来源中选择阶段 3 分轨或手选游戏与麦克风轨。')
     for item in audio_tracks:
         try:
             volume = float(item.get('volume', 1.0))
@@ -970,6 +993,8 @@ def build_content(template: dict, preview: dict, track_id: str | None = None,
         text_key = (text_slot if str(text_slot).startswith('text_') else f'text_{text_slot}') if text_slot else None
         text_position = layout_positions.get(text_key or 'text_center')
         configure_subtitle_material(material, line_style, text_position, out.get('canvas_config'))
+        if 'stroke_color' in line_style or 'stroke_width' in line_style:
+            set_text_stroke(new_rich['styles'][0], material, line_style)
         override = validate_subtitle_override(voice)
         if override:
             text_position = apply_line_subtitle_override(

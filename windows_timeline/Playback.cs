@@ -27,6 +27,9 @@ public partial class TimelineWindow
     private double playbackStart;
     private double rate = 1;
     private (double Start, double End)[] queue = [];
+    private IReadOnlyList<PicturePart> compactPicture = [];
+    private Func<IEnumerable<(double Start, double End)>>? compactPlaybackRanges;
+    private JsonObject? compactPlaybackTrack;
     private TimelineSurface.LaneKey? activeLane;
     private bool playbackAnchored;
     private int queueIndex;
@@ -45,6 +48,7 @@ public partial class TimelineWindow
         playing = mediaReady = originalAudition = buffering = false;
         cursor = playbackStart = 0;
         queue = [];
+        compactPicture = [];
         activeLane = null;
         playbackAnchored = false;
         CloseAlternateAudio();
@@ -348,6 +352,8 @@ public partial class TimelineWindow
         playbackAnchored = true;
         PositionMedia(time);
         UpdateSelectionControls();
+        if (playing && compactPicture.Count > 0)
+            StartCompactQueue();
     }
 
     private void PositionMedia(double time)
@@ -406,6 +412,8 @@ public partial class TimelineWindow
             Status.Text = "请先打开项目";
             return;
         }
+        if (queue.Length == 0 && compactPicture.Count > 0 && !StartCompactQueue())
+            return;
         if (cursor >= Duration)
             PositionMedia(0);
         if (mediaReady)
@@ -448,20 +456,39 @@ public partial class TimelineWindow
     private void UpdateSelectionControls()
     {
         if (queue.Length == 0)
+        {
             activeLane = null;
+            compactPlaybackRanges = null;
+            compactPlaybackTrack = null;
+        }
         Chart.SetLanePlayback(activeLane, playing);
         PlaySelectionButton.Visibility = Rows.SelectedItems.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         ClearSelectionButton.Visibility = Chart.SelectionBounds() == null ? Visibility.Collapsed : Visibility.Visible;
         StopSequenceButton.Visibility = queue.Length == 0 || activeLane != null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void PlayRulerRange(object sender, RoutedEventArgs e) => PlayIntervals(Chart.RulerRanges());
+    private void PlayRulerRange(object sender, RoutedEventArgs e)
+    {
+        var ranges = Chart.RulerRanges();
+        if (compactPicture.Count > 0)
+            PlayIntervals(ProjectIntoCompactPicture(ranges), compactRanges: () => ProjectIntoCompactPicture(ranges));
+        else
+            PlayIntervals(ranges);
+    }
 
     private void PlayCurrentTrack(object sender, RoutedEventArgs e) => PlayTimelineRows(
         Rows.Items.OfType<TimelineRow>().Where(row => CurrentPreview == null || row.IsPreview), true);
 
     private void PlayTimelineRows(IEnumerable<TimelineRow> selected, bool wholeTrack)
     {
+        if (compactPicture.Count > 0)
+        {
+            var selection = selected.Select(row => row.Data).ToHashSet(ReferenceEqualityComparer.Instance);
+            IEnumerable<(double Start, double End)> Ranges() => wholeTrack ? CompactSceneRanges() :
+                ProjectIntoCompactPicture(allRows.Where(row => selection.Contains(row.Data)).SelectMany(PlaybackRanges));
+            PlayIntervals(Ranges(), compactRanges: Ranges);
+            return;
+        }
         var preview = CurrentPreview;
         var picture = Picture(selected, preview);
         bool orderedPreview = preview?["play_order"] is JsonArray { Count: > 0 } && selected.All(row => row.IsPreview);
@@ -491,26 +518,34 @@ public partial class TimelineWindow
         }
 
         var visible = Chart.LanePlaybackRows(lane);
-        var selected = visible.Where(Rows.SelectedItems.Contains).ToArray();
-        var clips = selected.Length > 0 ? selected : visible;
-        var preview = CurrentPreview;
-        var ranges = clips.SelectMany(PlaybackRanges).OrderBy(range => range.Start).ToArray();
-        IEnumerable<(double Start, double End)> playRanges = ranges;
-        if (Compact.IsChecked == true && preview != null)
-        {
-            var parts = Picture(allRows.Where(row => row.IsPreview), preview);
-            if (parts.Count > 0)
-                playRanges = parts.SelectMany(part => MergeLaneRanges(ranges.Select(range =>
-                    (Math.Max(range.Start, part.Start), Math.Min(range.End, part.SourceEnd)))));
-        }
-        else if (lane.Preview && clips.Length > 0 && clips.All(row => row.Kind == "scenes") &&
-                 preview?["play_order"] is JsonArray { Count: > 0 })
-            playRanges = OrderedScenes(clips, preview).Select(row => (row.Start, row.End));
+        var selected = visible.Where(Rows.SelectedItems.Contains).Select(row => row.Data)
+            .ToHashSet(ReferenceEqualityComparer.Instance);
+        IEnumerable<TimelineRow> LaneClips() => selected.Count == 0
+            ? Chart.LanePlaybackRows(lane)
+            : Chart.LanePlaybackRows(lane).Where(row => selected.Contains(row.Data));
+        IEnumerable<(double Start, double End)> CompactLaneRanges() =>
+            ProjectIntoCompactPicture(LaneClips().SelectMany(PlaybackRanges));
 
-        var sequence = playRanges.ToArray();
+        var preview = CurrentPreview;
+        var clips = LaneClips().ToArray();
+        var sequence = (compactPicture.Count > 0 ? CompactLaneRanges() :
+            lane.Preview && clips.All(row => row.Kind == "scenes") && preview?["play_order"] is JsonArray { Count: > 0 }
+                ? OrderedScenes(clips, preview).Select(row => (row.Start, row.End))
+                : clips.SelectMany(PlaybackRanges).OrderBy(range => range.Start)).ToArray();
         bool inside = sequence.Any(range => cursor >= range.Start && cursor < range.End);
-        double? start = playbackAnchored && (selected.Length == 0 || inside) ? cursor : null;
-        PlayIntervals(sequence, lane: lane, startAt: start);
+        double? start = playbackAnchored && (selected.Count == 0 || inside) ? cursor : null;
+        PlayIntervals(sequence, lane: lane, startAt: start,
+            compactRanges: compactPicture.Count > 0 ? CompactLaneRanges : null);
+    }
+
+    private IEnumerable<(double Start, double End)> CompactSceneRanges() =>
+        compactPicture.Select(part => (part.Start, part.SourceEnd));
+
+    private IEnumerable<(double Start, double End)> ProjectIntoCompactPicture(IEnumerable<(double Start, double End)> ranges)
+    {
+        var sorted = ranges.OrderBy(range => range.Start).ToArray();
+        return compactPicture.SelectMany(part => MergeLaneRanges(sorted.Select(range =>
+            (Math.Max(range.Start, part.Start), Math.Min(range.End, part.SourceEnd)))));
     }
 
     private static IEnumerable<(double Start, double End)> MergeLaneRanges(IEnumerable<(double Start, double End)> ranges)
@@ -534,10 +569,10 @@ public partial class TimelineWindow
     }
 
     private void PlayIntervals(IEnumerable<(double Start, double End)> intervals, bool unshifted = false,
-        (long Time, long Delta)? trial = null, TimelineSurface.LaneKey? lane = null, double? startAt = null)
+        (long Time, long Delta)? trial = null, TimelineSurface.LaneKey? lane = null, double? startAt = null,
+        Func<IEnumerable<(double Start, double End)>>? compactRanges = null)
     {
-        var next = intervals.Where(range => range.End > range.Start && range.Start < Duration)
-            .Select(range => (range.Start, Math.Min(range.End, Duration))).ToArray();
+        var next = PlaybackQueue(intervals);
         if (next.Length == 0)
             return;
         int index = 0;
@@ -551,6 +586,8 @@ public partial class TimelineWindow
             }
         }
         queue = next;
+        compactPlaybackRanges = compactRanges;
+        compactPlaybackTrack = compactRanges != null ? CurrentPreview : null;
         activeLane = lane;
         playbackAnchored = lane != null;
         originalAudition = unshifted;
@@ -559,6 +596,60 @@ public partial class TimelineWindow
         playbackStart = Math.Max(queue[index].Start, startAt ?? queue[index].Start);
         PositionMedia(playbackStart);
         Play();
+    }
+
+    private (double Start, double End)[] PlaybackQueue(IEnumerable<(double Start, double End)> ranges) =>
+        ranges.Where(range => range.End > range.Start && range.Start < Duration)
+            .Select(range => (range.Start, Math.Min(range.End, Duration))).ToArray();
+
+    private bool StartCompactQueue()
+    {
+        var next = PlaybackQueue(CompactSceneRanges());
+        if (next.Length == 0)
+        {
+            Pause();
+            return false;
+        }
+        double start = playbackAnchored ? Chart.CompactSourceTime(cursor) : next[0].Start;
+        int index = LaneStartIndex(next, start);
+        if (index < 0 || start == next[^1].End && !next.Any(range => range.Start <= start && start < range.End))
+        {
+            index = 0;
+            start = next[0].Start;
+        }
+        queue = next;
+        queueIndex = index;
+        compactPlaybackRanges = CompactSceneRanges;
+        compactPlaybackTrack = CurrentPreview;
+        playbackStart = Math.Max(next[index].Start, start);
+        PositionMedia(playbackStart);
+        return true;
+    }
+
+    private void RefreshCompactPlayback()
+    {
+        if (compactPlaybackRanges == null || !ReferenceEquals(compactPlaybackTrack, CurrentPreview))
+            return;
+        var next = PlaybackQueue(compactPlaybackRanges());
+        if (queue.SequenceEqual(next))
+            return;
+
+        double position = Chart.CompactSourceTime(cursor);
+        int index = LaneStartIndex(next, position);
+        if (index < 0)
+        {
+            queue = [];
+            Pause();
+            if (next.Length > 0)
+                PositionMedia(next[^1].End);
+            return;
+        }
+        queue = next;
+        queueIndex = index;
+        playbackStart = next[0].Start;
+        double start = Math.Max(position, next[index].Start);
+        if (start != cursor)
+            PositionMedia(start);
     }
 
     private static int LaneStartIndex((double Start, double End)[] ranges, double position)

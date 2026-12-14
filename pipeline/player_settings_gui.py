@@ -1,7 +1,8 @@
 """Editor for the shared player roster and PNG directories."""
 import tkinter as tk
-from tkinter import colorchooser, filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
+from pipeline.color_swatches import ColorSwatches, PLAYER_COLORS
 from pipeline.player_settings import load_player_settings, save_player_settings
 from pipeline.player_profiles import get_profile, save_profile
 
@@ -55,17 +56,19 @@ def edit_player_settings(parent, *, profile_slot=None):
         ttk.Label(panel, text=label).grid(row=row + offset, column=0, sticky='w', pady=3)
         ttk.Entry(panel, textvariable=variable).grid(row=row + offset, column=1, sticky='ew', padx=6)
 
-    def choose_color():
-        initial = color.get()
-        try:
-            dialog.winfo_rgb(initial)
-        except tk.TclError:
-            initial = '#185fa5'
-        _, selected = colorchooser.askcolor(color=initial, parent=dialog)
-        if selected:
-            color.set(selected)
+    ColorSwatches(panel, color, PLAYER_COLORS).grid(row=3 + offset, column=2, sticky='w')
+    color_sample = tk.Label(panel, text='玩家标记', width=9)
+    color_sample.grid(row=3 + offset, column=3, padx=(6, 0))
 
-    ttk.Button(panel, text='选颜色…', command=choose_color).grid(row=3 + offset, column=2)
+    def update_color_sample(*_):
+        try:
+            red, green, blue = dialog.winfo_rgb(color.get())
+        except tk.TclError:
+            return
+        color_sample.configure(bg=color.get(), fg='black' if .299 * red + .587 * green + .114 * blue > 36000 else 'white')
+
+    color.trace_add('write', update_color_sample)
+    update_color_sample()
     ttk.Button(panel, text='浏览…', command=lambda: choose_directory(directory)).grid(row=4 + offset, column=2)
     ttk.Label(panel, text='专用目录留空时使用共用目录。').grid(row=5 + 2 * offset, column=1, sticky='w', padx=6)
 

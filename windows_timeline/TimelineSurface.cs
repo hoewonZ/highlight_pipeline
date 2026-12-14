@@ -46,6 +46,7 @@ public sealed class TimelineSurface : FrameworkElement
     private double scale = 1;
     private double viewportWidth;
     private bool autoFit = true;
+    private bool waitForPlayheadInView;
     private double? manualLabelWidth;
     private double Gutter => Math.Clamp(manualLabelWidth ?? DefaultLabelWidth, 112, Math.Max(112, Math.Min(600, ActualWidth - 100)));
     private double BodyWidth => Math.Max(1, ActualWidth - Gutter);
@@ -86,7 +87,7 @@ public sealed class TimelineSurface : FrameworkElement
     internal event Action<TimelineRow[], bool, Point>? SelectRegion;
     internal event Action<TimelineRow, Point>? ToggleRow;
     internal event Action<TimelineRow>? ActivateClip;
-    internal event Action<TimelineRow>? EditDialogueSubtitle;
+    internal event Action<TimelineRow, Rect>? EditDialogueText;
     internal event Action<Point?>? FitAnchorChanged;
     internal event Action<TimelineRow, bool, double>? MoveEdge;
     internal event Action<TimelineRow, double>? MoveDialogue;
@@ -189,7 +190,15 @@ public sealed class TimelineSurface : FrameworkElement
         left = Math.Clamp(offsetPixels / scale, 0, Math.Max(0, length - span));
     }
 
-    internal void SetHorizontalOffset(double pixels)
+    internal void PanToHorizontalOffset(double pixels)
+    {
+        double previous = left;
+        SetHorizontalOffset(pixels);
+        if (left != previous)
+            waitForPlayheadInView = true;
+    }
+
+    private void SetHorizontalOffset(double pixels)
     {
         double next = Math.Clamp(pixels / scale, 0, Math.Max(0, length - span));
         if (next == left)
@@ -305,6 +314,12 @@ public sealed class TimelineSurface : FrameworkElement
     {
         cursor = value;
         double visible = DisplayTime(value);
+        if (follow && waitForPlayheadInView)
+        {
+            waitForPlayheadInView = visible < left || (visible - left) * scale >= BodyWidth - 2;
+            InvalidateVisual();
+            return;
+        }
         if (follow && trim == null && ActualWidth > Gutter && (visible - left) * scale >= BodyWidth - 2)
         {
             double next = Math.Min(visible - span / 2, length - span);
@@ -318,7 +333,11 @@ public sealed class TimelineSurface : FrameworkElement
         InvalidateVisual();
     }
 
-    internal void LocateTime(double value) => SetHorizontalOffset(DisplayTime(value) * scale - BodyWidth / 3);
+    internal void LocateTime(double value)
+    {
+        waitForPlayheadInView = false;
+        SetHorizontalOffset(DisplayTime(value) * scale - BodyWidth / 3);
+    }
 
     internal double CompactSourceTime(double value) => SourceTime(DisplayTime(value));
 
@@ -334,6 +353,7 @@ public sealed class TimelineSurface : FrameworkElement
 
     internal void Fit()
     {
+        waitForPlayheadInView = false;
         autoFit = true;
         SetViewport(0);
         RaiseViewport();
@@ -998,8 +1018,16 @@ public sealed class TimelineSurface : FrameworkElement
         return true;
     }
 
-    internal void ScrollHorizontally(double delta) =>
-        SetHorizontalOffset(left * scale + delta / 120d * 48);
+    internal void ScrollHorizontally(double delta)
+    {
+        if (delta == 0 || ActualWidth <= Gutter || length <= .01 || trim != null || dialogueDrag != null || resizeDrag != null)
+            return;
+        // A fully fitted timeline needs a wider content area before it can pan.
+        if ((length - span) * scale < 1)
+            Zoom(.8);
+        waitForPlayheadInView = true;
+        PanToHorizontalOffset(left * scale + delta / 120d * 48);
+    }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
@@ -1043,10 +1071,10 @@ public sealed class TimelineSurface : FrameworkElement
             return;
         }
         if (e.ClickCount == 2 && Keyboard.Modifiers == ModifierKeys.None && !OnRuler(point) &&
-            HitClip(point)?.Row is { IsPreview: true, IsDialogue: true } dialogue)
+            HitClip(point) is { Row: { IsPreview: true, IsDialogue: true } dialogue } hit)
         {
             e.Handled = true;
-            EditDialogueSubtitle?.Invoke(dialogue);
+            EditDialogueText?.Invoke(dialogue, hit.Rect);
             return;
         }
         var marker = offsetHits.FirstOrDefault(item => item.Bounds.Contains(point));
@@ -1139,7 +1167,7 @@ public sealed class TimelineSurface : FrameworkElement
         if (dragMoved && dragMode == DragMode.Pan)
         {
             Cursor = Cursors.SizeAll;
-            SetHorizontalOffset(panLeft - dx);
+            PanToHorizontalOffset(panLeft - dx);
             VerticalPan?.Invoke(panTop - dy);
             return;
         }

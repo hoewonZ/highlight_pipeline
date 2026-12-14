@@ -14,7 +14,7 @@ from copy import deepcopy
 from queue import Empty, Queue
 from pathlib import Path, PureWindowsPath
 import tkinter as tk
-from tkinter import colorchooser, filedialog, messagebox, scrolledtext, ttk
+from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 from pipeline.build_jianying import (
     DEFAULT_FONT_PATH, DEFAULT_LAYOUT_POSITIONS, DEFAULT_SUBTITLE_STYLE, SUBTITLE_LINE_WIDTH,
@@ -22,6 +22,7 @@ from pipeline.build_jianying import (
     list_effect_details, list_fonts, merge_subtitle_style,
     CLASSIC_SUBTITLE_STYLE, classic_layout_positions, classic_speaker_layouts, resolve_edge_placement,
 )
+from pipeline.color_swatches import ColorSwatches, OUTLINE_COLORS, TEXT_COLORS
 from pipeline.emotion_mapping import emotion_preview_image_names, resolve_expression_directory
 from pipeline.player_settings import expression_directory, load_player_settings
 from pipeline.player_settings_gui import edit_player_settings
@@ -39,17 +40,6 @@ USER_DRAFTS = Path(r'D:\C盘瘦身搬家目录(勿删改)\软件\剪映\草稿�
 
 FONT_SIZES = ('6', '8', '9', '10', '11', '12', '14', '15', '16', '18', '20',
               '22', '24', '26', '28', '32', '36', '40', '48', '56', '64', '72')
-
-BASIC_COLORS = (
-    ('黑色', '#000000'), ('深灰', '#404040'), ('灰色', '#808080'), ('浅灰', '#C0C0C0'),
-    ('白色', '#FFFFFF'), ('米白', '#F5F5DC'),
-    ('正红', '#FF0000'), ('橙红', '#FF4500'), ('橙色', '#FFA500'), ('金黄', '#FFD700'),
-    ('黄色', '#FFFF00'), ('柠檬', '#FFFACD'),
-    ('深绿', '#008000'), ('绿色', '#00FF00'), ('青绿', '#00CED1'), ('天蓝', '#87CEEB'),
-    ('蓝色', '#0000FF'), ('靛蓝', '#4B0082'),
-    ('紫色', '#800080'), ('紫罗兰', '#EE82EE'), ('粉色', '#FFC0CB'), ('洋红', '#FF00FF'),
-    ('棕色', '#8B4513'), ('藏青', '#1E3A8A'),
-)
 
 # Jianying's system fonts that actually contain CJK glyphs. Other fonts show
 # tofu boxes in the Chinese sample; that is the real font behaviour.
@@ -123,7 +113,7 @@ def make_font_swatch(path, size=(240, 44), px=20):
 
 
 def make_inline_preview(font_path, size, color, has_effect=False,
-                        box=INLINE_PREVIEW_SIZE):
+                        box=INLINE_PREVIEW_SIZE, *, stroke_color='', stroke_width=''):
     """Compact live swatch: real font, real size, real colour, one sample line."""
     if Image is None or ImageDraw is None:
         return None
@@ -158,7 +148,12 @@ def make_inline_preview(font_path, size, color, has_effect=False,
             fill = raw.upper()
         except ValueError:
             pass
-    if has_effect:  # Jianying renders the real effect; outline is only a hint.
+    if stroke_color or stroke_width != '':
+        width = float(stroke_width or 40)
+        draw.text((x, y), PREVIEW_TEXT, font=font, fill=fill,
+                  stroke_width=max(1, round(px * width / 1000)) if width else 0,
+                  stroke_fill=stroke_color or '#19120E')
+    elif has_effect:  # Jianying renders the real effect; outline is only a hint.
         draw.text((x + 1, y + 1), PREVIEW_TEXT, font=font, fill='#0b0f16')
         draw.text((x, y), PREVIEW_TEXT, font=font, fill=fill,
                   stroke_width=1, stroke_fill='#0b0f16')
@@ -489,49 +484,6 @@ class EffectDropDown(_DropDown):
             self.close()
 
 
-class ColorDropDown(_DropDown):
-    """Common swatches plus the system colour picker."""
-    COLS = 6
-
-    def open(self):
-        win = tk.Toplevel(self.app.root)
-        self.win = win
-        win.wm_overrideredirect(True)
-        win.wm_attributes('-topmost', True)
-        outer = ttk.Frame(win, padding=8, relief='solid', borderwidth=1)
-        outer.pack(fill='both', expand=True)
-        ttk.Label(outer, text='常规颜色').pack(anchor='w')
-        grid = ttk.Frame(outer)
-        grid.pack(pady=4)
-        self._info = tk.StringVar(value=f'当前：{self.app.style_color.get()}')
-        self.swatches = []
-        for i, (name, value) in enumerate(BASIC_COLORS):
-            b = tk.Button(grid, width=3, height=1, bg=value, activebackground=value,
-                          relief='raised', bd=1,
-                          command=lambda v=value: self._choose(v))
-            b.grid(row=i // self.COLS, column=i % self.COLS, padx=2, pady=2)
-            self.swatches.append(b)
-            b.bind('<Enter>', lambda _e, n=name, v=value: self._info.set(f'{n}  {v}'))
-            b.bind('<Leave>', lambda _e: self._info.set(f'当前：{self.app.style_color.get()}'))
-        ttk.Label(outer, textvariable=self._info, foreground='#64748b').pack(anchor='w', pady=(2, 4))
-        ttk.Button(outer, text='自定义取色器…', command=self._custom).pack(fill='x')
-        self._place(win)
-
-    def _choose(self, value):
-        self.app.style_color.set(value.upper())
-        self.app._update_color_chip()
-        self.app._on_style_changed('颜色')
-        self.close()
-
-    def _custom(self):
-        current = self.app.style_color.get()
-        self.close()
-        _rgb, value = colorchooser.askcolor(color=current, parent=self.app.root,
-                                            title='选择字幕颜色')
-        if value:
-            self._choose(value.upper())
-
-
 class DraftGenerator:
     def __init__(self, root, workspace=None, video=None):
         self.root = root
@@ -647,7 +599,7 @@ class DraftGenerator:
         self.effect_options = list_effect_details()
         self.subtitle_style = json.loads(json.dumps(DEFAULT_SUBTITLE_STYLE))
         self.subtitle_style.update(local_settings.get('subtitle_style', {}))
-        self.font_dropdown = self.color_dropdown = None
+        self.font_dropdown = None
         self.template = self.preview_data = self.pending = None
         self.pending_report = None
         self._ui()
@@ -1019,10 +971,11 @@ class DraftGenerator:
             self.style_color.set('#' + ''.join(f'{round(float(c) * 255):02X}' for c in color))
         except (TypeError, ValueError):
             self.style_color.set('#FFFFFF')
+        self.style_stroke_color.set(style.get('stroke_color', ''))
+        self.style_stroke_width.set(str(style.get('stroke_width', '')))
         self.effect_labels = tuple(self.effect_by_label)
         self._sync_font_button()
         self._sync_effect_button()
-        self._update_color_chip()
         self._update_inline_preview()
 
     def _collect_style(self):
@@ -1036,6 +989,10 @@ class DraftGenerator:
             'size': self.style_size.get().strip(),
             'color': self.style_color.get().strip(),
         }
+        if self.style_stroke_color.get():
+            style['stroke_color'] = self.style_stroke_color.get()
+        if self.style_stroke_width.get().strip():
+            style['stroke_width'] = self.style_stroke_width.get().strip()
         key = self.style_effect.get()
         if key in self.effect_by_label:
             effect_id, effect_path = self.effect_by_label[key]
@@ -1063,7 +1020,6 @@ class DraftGenerator:
             self.save_workspace_config()
             self._sync_font_button()
             self._sync_effect_button()
-            self._update_color_chip()
             self._update_inline_preview()
             self._draw_layout_canvas()
             for key in list(getattr(self, '_layout_bounds', {})):
@@ -1083,13 +1039,6 @@ class DraftGenerator:
         short = label if len(label) <= 20 else label[:19] + '…'
         self.style_effect_btn.configure(text=f'{short}  ▼')
 
-    def _update_color_chip(self):
-        try:
-            self.color_chip.configure(bg=self.style_color.get())
-        except tk.TclError:
-            pass
-        self.color_btn.configure(text=self.style_color.get())
-
     def _update_inline_preview(self):
         """Refresh the compact swatch shown right beside the colour selector."""
         label = getattr(self, 'inline_preview', None)
@@ -1098,7 +1047,9 @@ class DraftGenerator:
         font_path = self.font_by_label.get(self.style_font.get(), self.style_font.get())
         effect_id = self.effect_by_label.get(self.style_effect.get(), ('', ''))[0]
         img = make_inline_preview(font_path, self.style_size.get(),
-                                  self.style_color.get(), bool(effect_id))
+                                  self.style_color.get(), bool(effect_id),
+                                  stroke_color=self.style_stroke_color.get(),
+                                  stroke_width=self.style_stroke_width.get().strip())
         if img is None or ImageTk is None:
             label.configure(image='', text=PREVIEW_TEXT, fg=self.style_color.get(),
                             bg='#1b2029', width=22, height=2,
@@ -1378,8 +1329,11 @@ class DraftGenerator:
                     color = tuple(round(float(v)*255) for v in style.get('color', [1, 1, 1]))
                     tx = {'left': 2, 'center': bw/2, 'right': bw-2}[alignment]
                     anchor = {'left': 'la', 'center': 'ma', 'right': 'ra'}[alignment]
+                    outline = style.get('stroke_color', '#19120E')
+                    width = float(style.get('stroke_width', 40 if 'stroke_color' in style else 0))
                     ImageDraw.Draw(image).multiline_text((tx, (bh-text_height)/2-bounds[1]), text, font=font,
-                        fill=color, stroke_width=1, stroke_fill='#101018', anchor=anchor, align=alignment, spacing=2)
+                        fill=color, stroke_width=max(1, round(px * width / 1000)) if width else 0,
+                        stroke_fill=outline, anchor=anchor, align=alignment, spacing=2)
                     photo = ImageTk.PhotoImage(image)
                     self._layout_photos.append(photo)
                     c.create_image(x, y, image=photo, tags=tags)
@@ -1644,6 +1598,8 @@ class DraftGenerator:
         self.style_size = tk.StringVar(value='15')
         self.style_effect = tk.StringVar()
         self.style_color = tk.StringVar(value='#FFFFFF')
+        self.style_stroke_color = tk.StringVar()
+        self.style_stroke_width = tk.StringVar()
         ttk.Label(row, text='字体').pack(side='left')
         self.font_btn = ttk.Button(row, width=26)
         self.font_btn.pack(side='left', padx=4)
@@ -1659,22 +1615,52 @@ class DraftGenerator:
         appearance = ttk.Frame(style)
         appearance.pack(fill='x', pady=(4, 0))
         ttk.Label(appearance, text='颜色').pack(side='left')
-        self.color_chip = tk.Label(appearance, width=2, bg='#FFFFFF', relief='solid', bd=1)
-        self.color_chip.pack(side='left', padx=(4, 2))
-        self.color_btn = ttk.Button(appearance, width=9)
-        self.color_btn.pack(side='left')
+        color_choices = ColorSwatches(appearance, self.style_color, TEXT_COLORS,
+                                      lambda: self._on_style_changed('颜色'))
+        color_choices.pack(side='left', padx=4)
         ttk.Label(appearance, text='预览').pack(side='left', padx=(10, 0))
         self.inline_preview = tk.Label(appearance, bg='#1b2029', relief='solid', bd=1)
         self.inline_preview.pack(side='left', padx=4)
         _bind_preview_tooltip(self.inline_preview)
+        outline_row = ttk.Frame(style)
+        outline_row.pack(fill='x', pady=(4, 0))
+        ttk.Label(outline_row, text='描边颜色').pack(side='left')
+
+        def choose_outline():
+            if self.style_stroke_width.get().strip() in ('0', '0.0'):
+                self.style_stroke_width.set('40')
+            self._on_style_changed('描边颜色')
+
+        outline_choices = ColorSwatches(outline_row, self.style_stroke_color, OUTLINE_COLORS, choose_outline)
+        outline_choices.pack(side='left', padx=4)
+        ttk.Label(outline_row, text='描边宽度').pack(side='left', padx=(6, 4))
+
+        def change_outline_width(_event=None):
+            value = self.style_stroke_width.get().strip()
+            try:
+                if not value or 0 <= float(value) <= 100:
+                    self._on_style_changed('描边宽度')
+            except ValueError:
+                return
+
+        outline_width = ttk.Spinbox(outline_row, from_=0, to=100, width=6,
+                                    textvariable=self.style_stroke_width, command=change_outline_width)
+        outline_width.pack(side='left')
+        outline_width.bind('<KeyRelease>', change_outline_width)
+
+        def reset_outline():
+            self.style_stroke_color.set('')
+            self.style_stroke_width.set('')
+            self._on_style_changed('描边')
+
+        clear_outline = ttk.Button(outline_row, text='恢复默认', command=reset_outline)
+        clear_outline.pack(side='left', padx=4)
         self.font_dropdown = FontDropDown(self, self.font_btn)
         self.effect_dropdown = EffectDropDown(self, self.style_effect_btn)
-        self.color_dropdown = ColorDropDown(self, self.color_btn)
         self.font_btn.configure(command=self.font_dropdown.toggle)
         self.style_effect_btn.configure(command=self.effect_dropdown.toggle)
-        self.color_btn.configure(command=self.color_dropdown.toggle)
-        self.classic_manual_controls = (self.font_btn, self.style_effect_btn, self.color_btn,
-                                        default_effect_button)
+        self.classic_manual_controls = (self.font_btn, self.style_effect_btn, *color_choices.buttons,
+                                        *outline_choices.buttons, outline_width, clear_outline, default_effect_button)
         player_options = ttk.Frame(outer)
         player_options.grid(row=8, column=0, columnspan=4, sticky='ew', padx=6, pady=5)
         ttk.Label(player_options, text='玩家分配').pack(side='left')
@@ -1813,6 +1799,8 @@ class DraftGenerator:
             box.configure(state=padding_state)
 
     def _default_audio_changed(self):
+        if self.use_default_audio.get():
+            self.follow_phase3_audio.set(False)
         self._set_audio_controls()
         self.save_workspace_config()
 
@@ -1891,7 +1879,8 @@ class DraftGenerator:
             self.phase3_audio_streams = (by_role['混合音轨'],)
         else:
             self.phase3_audio_streams = ()
-        self.follow_phase3_audio.set(video not in self.manual_audio_sources)
+        self.follow_phase3_audio.set(
+            not self.use_default_audio.get() and video not in self.manual_audio_sources)
 
         saved = self.audio_sources.get(video)
         if self.follow_phase3_audio.get() and self.phase3_audio_streams:
@@ -1921,6 +1910,7 @@ class DraftGenerator:
     def _phase3_audio_changed(self):
         video = self._audio_source_key()
         if self.follow_phase3_audio.get():
+            self.use_default_audio.set(False)
             self.manual_audio_sources.discard(video)
         else:
             self.manual_audio_sources.add(video)
