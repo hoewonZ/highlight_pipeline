@@ -41,3 +41,9 @@ htmlcov/
 *.mp3
 *.flac
 *.log
+# Generated task cover assets and local backups
+**/.backup/
+**/cover_assets/
+**/draft_cover.jpg
+*.bundle
+**/*封面*.jpg
