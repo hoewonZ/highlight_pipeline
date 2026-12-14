@@ -1,0 +1,35 @@
+<Window x:Class="WindowsTimeline.WorkbenchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="高光流水线" Width="700" Height="450" MinWidth="580" MinHeight="410"
+        WindowStartupLocation="CenterScreen" Background="#252931" FontFamily="Microsoft YaHei UI">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#E6EEFF"/>
+            <Setter Property="Background" Value="#2D384A"/>
+            <Setter Property="BorderBrush" Value="#506787"/>
+            <Setter Property="Padding" Value="16,9"/>
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <DockPanel Background="#202329" LastChildFill="True">
+            <TextBlock DockPanel.Dock="Top" Text="最近任务" Margin="20,24,12,10" Foreground="#CAD4E4"/>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="RecentTasks" Margin="12,0"/>
+            </ScrollViewer>
+        </DockPanel>
+        <StackPanel Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock Text="高光流水线" FontSize="30" FontWeight="Bold" Foreground="White"
+                       HorizontalAlignment="Center" Margin="0,0,0,22"/>
+            <StackPanel Orientation="Horizontal">
+                <Button Content="＋ 新建任务" Click="CreateTask" MinWidth="134" Margin="0,0,8,0"/>
+                <Button Content="打开已有任务" Click="OpenTask" MinWidth="134"/>
+            </StackPanel>
+        </StackPanel>
+        <TextBlock x:Name="Notice" Grid.Column="1" VerticalAlignment="Bottom" TextWrapping="Wrap"
+                   Foreground="#CAD4E4" Margin="14,0,100,16"/>
+        <Button Grid.Column="1" Content="设置" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                Margin="14" Click="OpenSettings"/>
+    </Grid>
+</Window>

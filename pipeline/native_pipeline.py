@@ -327,6 +327,9 @@ def main():
             visible["extra"] = task_extra(values["extra"])
             emit("defaults", values=visible, task_saved=saved, result=result, max_players=MAX_PLAYERS,
                  asr_backend=values["asr_backend"])
+        elif action.startswith("workbench-"):
+            from pipeline.workbench_settings import handle
+            emit("settings", **handle(action, request, preferences))
         elif action == "save-task":
             values, video, workdir, model_root = task_inputs(request)
             count = validate_phase3_tracks(values, video) if values["p3"] else int(request.get("track_count", 0))

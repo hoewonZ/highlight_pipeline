@@ -16,6 +16,11 @@ public partial class App : Application
             ?? Ancestors(AppContext.BaseDirectory).Concat(Ancestors(Environment.CurrentDirectory))
                 .FirstOrDefault(path => File.Exists(Path.Combine(path, "pipeline", "preview.py")))
             ?? Environment.CurrentDirectory);
+        if (options.GetValueOrDefault("--home") == "1")
+        {
+            new WorkbenchWindow(root).Show();
+            return;
+        }
         int? TrackIndex(string option) => int.TryParse(options.GetValueOrDefault(option), out int index) && index >= 0 ? index : null;
         new TimelineWindow(root, BackendRuntime.Python(root, options.GetValueOrDefault("--python")),
             options.GetValueOrDefault("--dir"), options.GetValueOrDefault("--video"),

@@ -27,7 +27,7 @@
 - 输出采样数、采样率和原录音时间轴不变，参考轨只读。
 - 此实现不包含额外残留回声神经抑制器、说话人聚类、转写后的跨轨去重，也不保证彻底消除电视失真或所有 NPC 残留。
 
-本地 native DLL 来自 [MSYS2 官方 SpeexDSP 1.2.1-2 包](https://packages.msys2.org/packages/mingw-w64-x86_64-speexdsp)，下载校验官方 SHA256，库及 BSD-3-Clause LICENSE 保存在 models/speexdsp。参考算法接口与延迟要求见 [Speex 官方文档](https://www.speex.org/docs/manual/speex-manual/node7.html)。新环境 setup_gpu.bat 会安装此 CPU 库，或单独运行：
+本地 native DLL 来自 [MSYS2 官方 SpeexDSP 1.2.1-2 包](https://packages.msys2.org/packages/mingw-w64-x86_64-speexdsp)，下载校验官方 SHA256，库及 BSD-3-Clause LICENSE 保存在 models/speexdsp。参考算法接口与延迟要求见 [Speex 官方文档](https://www.speex.org/docs/manual/speex-manual/node7.html)。在统一入口安装启用回声消除的阶段三环境时会准备此库。也可单独运行：
 
 ```powershell
 .\.venv-gpu\Scripts\python.exe -m pipeline.echo_cancel --download

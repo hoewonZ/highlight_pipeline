@@ -24,6 +24,7 @@ public partial class TimelineWindow : Window
     private ProjectSession? session;
     private string? result;
     private string? videoPath;
+    internal event Action<string, string?>? ProjectOpened;
     private JsonObject sceneState = new();
     private JsonObject savedScenes = new();
     private JsonObject speechState = new();
@@ -280,6 +281,7 @@ public partial class TimelineWindow : Window
             Video.Pause();
         }
         Status.Text = "已加载项目";
+        ProjectOpened?.Invoke(target, video);
         _ = ReadAudioChoices(next);
         await ReadGlobalPlayerSettings(next);
     }

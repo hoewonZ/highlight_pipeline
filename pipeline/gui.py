@@ -6,7 +6,7 @@
 
 启动：
     python -m pipeline.gui            # 在项目根目录
-    或双击项目根的「启动高光流水线.bat」/ 桌面快捷方式
+    或运行项目根的 Launch-Video-Workbench.cmd 并选择 Python GUI
 
 实现要点：
   * 复用现有 CLI（pipeline.run / pipeline.preview），以子进程方式执行，
@@ -46,7 +46,6 @@ PHASE_LABELS = {1: "阶段1 场景检测", 2: "阶段2 VLM 画面分类", 3: "�
 SCENE_TAB = "阶段1 · 场景检测"
 CLASSIFY_TAB = "阶段2 · 画面分类"
 AUDIO_TAB = "阶段3 · 音频分析"
-TASK_SETTINGS = "任务配置"
 PATH_SETTINGS = "目录与模型"
 VIDEO_TYPES = [("视频文件", "*.mkv *.mp4 *.mov *.avi *.flv *.ts *.webm"), ("所有文件", "*.*")]
 
@@ -303,24 +302,13 @@ class ProgressParser:
 
 
 class App(ProgressParser):
-    def __init__(self, root, *, video=None, workdir=None, workbench_receipt=None, settings_only=False):
+    def __init__(self, root, *, video=None, workdir=None):
         self.root = root
-        self.workbench_receipt = workbench_receipt
-        self.settings_only = settings_only
-        if settings_only:
-            root.title("高光流水线 · 全局设置")
-            width = min(940, root.winfo_screenwidth() - 48)
-            height = min(660, root.winfo_screenheight() - 80)
-            left = (root.winfo_screenwidth() - width) // 2
-            top = (root.winfo_screenheight() - height) // 2
-            root.geometry(f"{width}x{height}+{left}+{top}")
-            root.minsize(760, 500)
-        else:
-            root.title("高光流水线 · 视频任务" if workbench_receipt else "高光流水线 · 控制面板")
-            width = min(1080, root.winfo_screenwidth() - 48)
-            height = min(860, root.winfo_screenheight() - 100)
-            root.geometry(f"{width}x{height}")
-            root.minsize(940, 600)
+        root.title("高光流水线 · 控制面板")
+        width = min(1080, root.winfo_screenwidth() - 48)
+        height = min(860, root.winfo_screenheight() - 100)
+        root.geometry(f"{width}x{height}")
+        root.minsize(940, 600)
 
         self.q = queue.Queue()
         self.proc = None
@@ -346,10 +334,7 @@ class App(ProgressParser):
         self.asr_controls = {"whisper": [], "paraformer": []}
         self._build_vars()
         self.settings_pages = {}
-        if settings_only:
-            self._build_settings_ui()
-        else:
-            self._build_ui()
+        self._build_ui()
         self.v["asr_backend"].trace_add("write", self._update_asr_controls)
         self._load_settings()
         self._update_asr_controls()
@@ -359,16 +344,12 @@ class App(ProgressParser):
             self.v["workdir"].set(workdir)
         self._toggle_video_type()
         self.saved_settings = self._settings_values()
-        if not settings_only:
-            for key in ("video", "workdir"):
-                self.v[key].trace_add("write", self._schedule_track_probe)
-            for phase in PHASE_LABELS:
-                self.v[f"p{phase}"].trace_add("write", self._refresh_task_actions)
-            self.detect_tracks()
-            self.root.protocol("WM_DELETE_WINDOW", self._on_close)
-        else:
-            self.root.bind("<Destroy>", self._cancel_settings_poll)
-            self.root.bind("<Escape>", lambda event: self.root.destroy())
+        for key in ("video", "workdir"):
+            self.v[key].trace_add("write", self._schedule_track_probe)
+        for phase in PHASE_LABELS:
+            self.v[f"p{phase}"].trace_add("write", self._refresh_task_actions)
+        self.detect_tracks()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.poll_after = self.root.after(80, self._poll)
 
     # ------------------------------------------------------------------ 变量
@@ -420,6 +401,7 @@ class App(ProgressParser):
         nb.pack(fill="both", expand=True, padx=4, pady=4)
         self.settings_notebook = nb
         self._tab_common(nb)
+        self._tab_paths(nb)
         self._tab_phase1(nb)
         self._tab_phase2(nb)
         self._tab_phase3(nb)
@@ -441,8 +423,6 @@ class App(ProgressParser):
         self.btn_save_task.pack(side="left", padx=4)
         ttk.Button(bar, text="打开结果目录", command=self.open_result).pack(side="left", padx=4)
         ttk.Button(bar, text="打开时间轴浏览页", command=self.make_preview).pack(side="left", padx=4)
-        if os.name == "nt":
-            ttk.Button(bar, text="Windows 时间轴", command=self.open_native_timeline).pack(side="left", padx=4)
         ttk.Button(bar, text="编辑草稿", command=self.open_draft_editor).pack(side="left", padx=4)
 
         self.lbl_total = ttk.Label(bar, text="就绪", foreground="#0F6E56")
@@ -518,211 +498,6 @@ class App(ProgressParser):
         choice.pack(side="left", padx=4)
         if vertical:
             strategy.pack(fill="x", pady=(6, 8))
-
-    def _build_settings_ui(self):
-        body = ttk.Frame(self.root)
-        body.pack(fill="both", expand=True, padx=12, pady=(12, 0))
-        body.columnconfigure(1, weight=1)
-        body.rowconfigure(1, weight=1)
-
-        style = ttk.Style(self.root)
-        surface = "#F5F7FA"
-        self.root.configure(background=surface)
-        for widget_style in ("TFrame", "TLabel", "TCheckbutton", "TLabelframe", "TLabelframe.Label"):
-            style.configure(widget_style, background=surface)
-        style.configure("Settings.Treeview", rowheight=34, borderwidth=0, padding=5)
-        style.map("Settings.Treeview", background=[("selected", "#D8E6FC")],
-                  foreground=[("selected", "#173D76")])
-        sidebar = ttk.Treeview(body, show="tree", selectmode="browse", style="Settings.Treeview")
-        sidebar.column("#0", width=164, stretch=False)
-        sidebar.grid(row=0, column=0, rowspan=2, sticky="ns", padx=(0, 12))
-        self.settings_nav = sidebar
-        self.settings_heading = ttk.Label(body, font=("Microsoft YaHei UI", 15, "bold"), padding=(9, 7))
-        self.settings_heading.grid(row=0, column=1, sticky="ew")
-        content = ttk.Frame(body)
-        content.grid(row=1, column=1, sticky="nsew")
-        content.columnconfigure(0, weight=1)
-        content.rowconfigure(0, weight=1)
-
-        self._tab_common(content)
-        self._tab_paths(content)
-        task = self._settings_page(content, TASK_SETTINGS)
-        video = ttk.LabelFrame(task, text="新任务默认参数")
-        video.pack(fill="x", padx=6, pady=5)
-        self._build_video_type(video, row=0)
-        scope = ttk.LabelFrame(task, text="执行范围")
-        scope.pack(fill="x", padx=6, pady=5)
-        self._build_scope(scope, vertical=True)
-        audio = ttk.LabelFrame(task, text="新任务音轨默认值")
-        audio.pack(fill="x", padx=6, pady=5)
-        ttk.Checkbutton(audio, text="多轨视频也默认使用混合音轨", variable=self.v["mixed"]).grid(
-            row=0, column=0, columnspan=2, sticky="w", padx=6, pady=5)
-        for row, (key, label) in enumerate((("game_track", "游戏轨"), ("voice_track", "人声轨"),
-                                            ("source_track", "混音源轨")), 1):
-            ttk.Label(audio, text=label).grid(row=row, column=0, sticky="w", padx=6, pady=3)
-            ttk.Spinbox(audio, from_=0, to=99, width=5, textvariable=self.v[key]).grid(
-                row=row, column=1, sticky="w", padx=6, pady=3)
-        ttk.Label(audio, text="音轨索引从 0 开始，选视频后以实际音轨为准。", foreground="#646C79").grid(
-            row=4, column=0, columnspan=2, sticky="w", padx=6, pady=5)
-        self._tab_phase1(content)
-        self._tab_phase2(content)
-        self._tab_phase3(content)
-        self._tab_extra(content)
-        self._tab_draft_export(content)
-        self._tab_player_profiles(content)
-        for page in self.settings_pages.values():
-            self._bind_settings_scroll(page)
-
-        sidebar.bind("<<TreeviewSelect>>", self._show_settings_section)
-        sidebar.selection_set("通用")
-        sidebar.focus("通用")
-        self._show_settings_section()
-
-        actions = ttk.Frame(self.root, padding=12)
-        actions.pack(fill="x")
-        ttk.Button(actions, text="确定", command=self._confirm_settings).pack(side="right")
-        ttk.Button(actions, text="取消", command=self.root.destroy).pack(side="right", padx=8)
-        ttk.Button(actions, text="应用", command=self._save_settings).pack(side="right")
-
-    def _show_settings_section(self, event=None):
-        selected = self.settings_nav.selection()
-        if selected:
-            title = selected[0]
-            self.settings_heading.config(text=title)
-            self.settings_pages[title]._settings_canvas.master.tkraise()
-
-    def _cancel_settings_poll(self, event):
-        if event.widget is self.root:
-            self.root.after_cancel(self.poll_after)
-
-    def _confirm_settings(self):
-        if self._save_settings():
-            self.root.destroy()
-
-    def _tab_draft_export(self, parent):
-        from pipeline.draft_export import default_settings, schema
-
-        page = self._settings_page(parent, "剪映草稿导出")
-        self.draft_defaults = {}
-        try:
-            original = default_settings()
-        except (OSError, ValueError):
-            original = default_settings({})
-        location = ttk.LabelFrame(page, text="剪映位置")
-        info = ttk.LabelFrame(page, text="草稿信息")
-        common = ttk.LabelFrame(page, text="通用默认配置")
-        for group in (location, info, common):
-            group.pack(fill="x", padx=6, pady=5)
-        summary = ttk.Frame(common)
-        summary.pack(fill="x", padx=6, pady=5)
-        use_defaults = tk.BooleanVar(value=original["use_defaults"])
-        self.draft_defaults["use_defaults"] = ({"kind": "bool"}, use_defaults)
-        ttk.Checkbutton(summary, text="导出时默认勾选「使用默认配置」", variable=use_defaults).pack(side="left")
-        details = ttk.Frame(common)
-
-        def toggle_details():
-            if details.winfo_manager():
-                details.pack_forget()
-                edit.config(text="编辑…")
-            else:
-                details.pack(fill="x", padx=4, pady=(0, 6))
-                edit.config(text="收起")
-
-        edit = ttk.Button(summary, text="编辑…", command=toggle_details)
-        edit.pack(side="right")
-
-        for field in schema():
-            key, kind, label = field["key"], field["kind"], field["label"]
-            if kind == "object" or key == "cover_default_font":
-                continue
-            panel = location if key in ("install", "draft_root") else info if key in ("target_version", "fps") else details
-            panel.columnconfigure(1, weight=1)
-            row = panel.grid_size()[1]
-            value = original[key]
-            ttk.Label(panel, text=label).grid(row=row, column=0, sticky="nw", padx=6, pady=5)
-            if kind == "bool":
-                control = tk.BooleanVar(value=value)
-                ttk.Checkbutton(panel, variable=control).grid(row=row, column=1, sticky="w", padx=6, pady=5)
-            elif kind == "choice":
-                choices = field["choices"]
-                selected = choices.get(str(value), next(iter(choices.values())))
-                control = tk.StringVar(value=selected)
-                ttk.Combobox(panel, textvariable=control, values=list(choices.values()), state="readonly").grid(
-                    row=row, column=1, sticky="ew", padx=6, pady=5)
-            else:
-                control = tk.StringVar(value=value)
-                ttk.Entry(panel, textvariable=control).grid(row=row, column=1, sticky="ew", padx=6, pady=5)
-                if kind in ("directory", "file"):
-                    ttk.Button(panel, text="浏览…", command=lambda v=control, k=kind: self._choose_draft_path(v, k)).grid(
-                        row=row, column=2, padx=6, pady=5)
-            self.draft_defaults[key] = (field, control)
-        self.saved_draft_defaults = self._draft_export_values()
-
-    def _tab_player_profiles(self, parent):
-        from pipeline.player_profiles import SLOT_COUNT, get_profile, load_profiles, default_profile_slot, set_default_profile
-
-        page = self._settings_page(parent, "玩家配置")
-        roster = ttk.Treeview(page, show="headings", columns=("slot", "name", "count"), height=SLOT_COUNT,
-                              selectmode="browse")
-        for column, label, width in (("slot", "槽位", 56), ("name", "配置名称", 245), ("count", "玩家", 110)):
-            roster.heading(column, text=label)
-            roster.column(column, width=width, stretch=column == "name", anchor="w")
-        roster.pack(fill="x", padx=6, pady=(6, 9))
-        for slot in range(1, SLOT_COUNT + 1):
-            roster.insert("", "end", iid=str(slot))
-        status = ttk.Label(page, foreground="#646C79")
-        status.pack(anchor="w", padx=6)
-
-        def refresh():
-            try:
-                profiles = load_profiles()
-                status.config(text="")
-            except (OSError, ValueError) as error:
-                profiles = {}
-                status.config(text=f"读取玩家配置失败：{error}")
-            for slot in range(1, SLOT_COUNT + 1):
-                profile = get_profile(slot, profiles)
-                count = len(profile["players"])
-                summary = f"{count} 位玩家" if count else "共用表情" if profile["expression_directory"] else "未配置"
-                roster.item(str(slot), values=(f"{slot:02d}" + (" ★" if str(slot) == default_profile_slot() else ""), profile["name"], summary))
-
-        def edit_selected(event=None):
-            slot = roster.identify_row(event.y) if event else next(iter(roster.selection()), "")
-            if slot and edit_player_settings(self.root, profile_slot=int(slot)):
-                refresh()
-
-        actions = ttk.Frame(page)
-        actions.pack(fill="x", padx=6)
-        ttk.Button(actions, text="编辑所选配置…", command=edit_selected).pack(side="left")
-        def set_default():
-            slot = next(iter(roster.selection()), "")
-            try:
-                set_default_profile(slot)
-                refresh()
-                status.config(text="已设为默认全局配置")
-            except (OSError, ValueError) as error:
-                messagebox.showerror("设置默认配置失败", str(error), parent=self.root)
-
-        ttk.Button(actions, text="设为默认全局配置", command=set_default).pack(side="left", padx=8)
-        roster.bind("<Double-1>", edit_selected)
-        roster.selection_set("1")
-        refresh()
-
-    def _choose_draft_path(self, variable, kind):
-        picker = filedialog.askdirectory if kind == "directory" else filedialog.askopenfilename
-        if path := picker(parent=self.root):
-            variable.set(path)
-
-    def _draft_export_values(self):
-        values = {}
-        for key, (field, control) in self.draft_defaults.items():
-            kind = field["kind"]
-            if kind == "choice":
-                value = next(key for key, name in field["choices"].items() if name == control.get())
-            else:
-                value = control.get()
-            values[key] = value.strip() if isinstance(value, str) else value
-        return values
 
     def _tab_paths(self, parent):
         page = self._settings_page(parent, PATH_SETTINGS)
@@ -811,12 +586,7 @@ class App(ProgressParser):
     def _settings_page(self, nb, title):
         """参数页独立滚动，可通过分隔条调整可见高度。"""
         shell = ttk.Frame(nb)
-        if self.settings_only:
-            shell.grid(row=0, column=0, sticky="nsew")
-            parent = "" if title in ("通用", PATH_SETTINGS, TASK_SETTINGS, "剪映草稿导出", "玩家配置") else TASK_SETTINGS
-            self.settings_nav.insert(parent, "end", iid=title, text=title, open=True)
-        else:
-            nb.add(shell, text=title)
+        nb.add(shell, text=title)
         canvas = tk.Canvas(shell, height=185, highlightthickness=0,
                            background=ttk.Style().lookup("TFrame", "background") or "#f0f0f0")
         scrollbar = ttk.Scrollbar(shell, orient="vertical", command=canvas.yview)
@@ -877,21 +647,14 @@ class App(ProgressParser):
         self.setup_test = ttk.Button(setup, text="测试安装脚本", command=lambda: self._run_runtime_setup("Test"))
         self.setup_install.pack(side="left", padx=(0, 8))
         self.setup_test.pack(side="left")
-        if not self.settings_only:
-            players = ttk.LabelFrame(f, text="玩家配置")
-            players.pack(fill="x", **pad)
-            ttk.Button(players, text="编辑默认玩家配置…", command=self._edit_global_players).pack(side="left", **pad)
-            ttk.Label(players, text="共用名单、颜色与默认 PNG 素材目录").pack(side="left", **pad)
+        players = ttk.LabelFrame(f, text="玩家配置")
+        players.pack(fill="x", **pad)
+        ttk.Button(players, text="编辑默认玩家配置…", command=self._edit_global_players).pack(side="left", **pad)
+        ttk.Label(players, text="共用名单、颜色与默认 PNG 素材目录").pack(side="left", **pad)
         after = ttk.LabelFrame(f, text="完成后")
         after.pack(fill="x", **pad)
-        if not self.workbench_receipt:
-            browser_label = "打开时间轴浏览页（独立分析控制面板）" if self.settings_only else "打开时间轴浏览页"
-            ttk.Checkbutton(after, text=browser_label, variable=self.v["auto_preview"]).pack(side="left", **pad)
+        ttk.Checkbutton(after, text="打开时间轴浏览页", variable=self.v["auto_preview"]).pack(side="left", **pad)
         ttk.Checkbutton(after, text="打开结果目录", variable=self.v["auto_open"]).pack(side="left", **pad)
-        if self.settings_only:
-            self.env_output = ttk.LabelFrame(f, text="环境检查结果")
-            self.log = scrolledtext.ScrolledText(self.env_output, height=8, state="disabled", font=("Consolas", 9))
-            self.log.pack(fill="both", padx=6, pady=5)
 
     def _edit_global_players(self):
         from pipeline.player_profiles import default_profile_slot
@@ -1051,8 +814,6 @@ class App(ProgressParser):
             except Exception as e:
                 self.q.put(("log", f"环境检查失败: {e}\n"))
 
-        if hasattr(self, "env_output"):
-            self.env_output.pack(fill="both", padx=6, pady=5)
         self._clear_log()
         self._append(f"环境检查：{self._pipeline_py()}\n")
         threading.Thread(target=work, daemon=True).start()
@@ -1074,14 +835,12 @@ class App(ProgressParser):
         for button in (self.setup_install, self.setup_test):
             button.state(["disabled"])
         self.runtime_setup_running = True
-        if hasattr(self, "env_output"):
-            self.env_output.pack(fill="both", expand=True, padx=6, pady=5)
         self._clear_log()
         self._append("开始测试安装脚本（离线）。\n" if mode == "Test" else "开始安装运行环境。\n")
 
         def setup_worker():
             command = [executable, "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
-                       "-File", os.path.join(ROOT, "Setup-Video-Environment.ps1"), "-Mode", mode, "-ReadOptions"]
+                       "-File", os.path.join(ROOT, "scripts", "Setup-Video-Environment.ps1"), "-Mode", mode, "-ReadOptions"]
             error = None
             try:
                 with subprocess.Popen(command, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -1159,8 +918,7 @@ class App(ProgressParser):
     def _tab_phase3(self, nb):
         f = self._settings_page(nb, AUDIO_TAB)
         pad = {"padx": 6, "pady": 5}
-        if not self.settings_only:
-            self._build_audio_tracks(f)
+        self._build_audio_tracks(f)
         preprocess = ttk.LabelFrame(f, text="玩家语音预处理")
         preprocess.pack(fill="x", **pad)
         ttk.Checkbutton(preprocess, text="参考游戏轨消除麦克风中的电视游戏声（CPU，仅分轨）",
@@ -1567,7 +1325,7 @@ class App(ProgressParser):
         self.run_video = str(video)
         self.run_auto_open = values["auto_open"]
         preview = None
-        if values["auto_preview"] and not self.workbench_receipt:
+        if values["auto_preview"]:
             preview = (self.run_result_dir, self.run_video, self._pipeline_py())
         self.running = True
         self.stop_requested = False
@@ -1757,29 +1515,14 @@ class App(ProgressParser):
         if ok and self.run_auto_open:
             self.open_result(self.run_result_dir)
         if ok:
-            if self.workbench_receipt:
-                self._notify_workbench()
             messagebox.showinfo("流水线完成", f"{msg}\n总耗时 {fmt_dur(total)}\n{summary}")
 
     def _record_recent_task(self, task_id):
-        if self.workbench_receipt:
-            return  # This launch already has an explicit workbench callback.
         path = Path(SETTINGS).parent / ".workbench_tasks" / f"{task_id}.json"
         try:
             write_json(path, {"result": self.run_result_dir, "video": self.run_video})
         except OSError as exc:
             self.q.put(("log", f"无法记录最近任务：{exc}\n"))
-
-    def _notify_workbench(self):
-        receipt = self.workbench_receipt
-        temp = receipt.with_suffix(".tmp")
-        try:
-            temp.write_text(json.dumps({"result": self.run_result_dir, "video": self.run_video}), encoding="utf-8")
-            temp.replace(receipt)
-        except FileNotFoundError:
-            pass  # The workbench window may have closed while analysis was running.
-        except OSError as error:
-            self._append(f"无法通知工作台：{error}\n", "err")
 
     def _append(self, text, tag=None):
         follow = self.log.yview()[1] >= 0.999
@@ -1813,27 +1556,6 @@ class App(ProgressParser):
         except Exception as e:
             messagebox.showerror("无法打开浏览页", str(e))
 
-    def open_native_timeline(self):
-        try:
-            result = self._result_dir()
-            if not result:
-                raise FileNotFoundError("请先选择视频或设置工作目录")
-            exe = os.path.join(ROOT, "windows_timeline", "bin", "Release",
-                               "net8.0-windows", "WindowsTimeline.exe")
-            if not os.path.isfile(exe):
-                raise FileNotFoundError("请在项目目录运行 Launch-Windows-Timeline.cmd 完成首次构建")
-            args = [exe, "--root", ROOT, "--dir", result, "--python", self._pipeline_py()]
-            if self.workbench_receipt:
-                args.extend(["--workbench", "1"])
-            video = self.v["video"].get().strip()
-            if video:
-                args.extend(["--video", os.path.abspath(video)])
-                if not self._mixed_audio():
-                    args.extend(["--game-track", self.v["game_track"].get(), "--voice-track", self.v["voice_track"].get()])
-            subprocess.Popen(args, cwd=ROOT)
-        except Exception as e:
-            messagebox.showerror("无法打开 Windows 时间轴", str(e))
-
     def open_draft_editor(self):
         try:
             wd = self._workdir() or str(self._workspace_root())
@@ -1855,13 +1577,6 @@ class App(ProgressParser):
         values = self._settings_values()
         previous = getattr(self, "saved_settings", {})
         try:
-            if hasattr(self, "draft_defaults"):
-                from pipeline.draft_export import save_defaults
-                draft_values = self._draft_export_values()
-                changed = {key: value for key, value in draft_values.items() if self.saved_draft_defaults.get(key) != value}
-                if changed:
-                    save_defaults(changed)
-                    self.saved_draft_defaults = draft_values
             try:
                 with open(SETTINGS, encoding="utf-8") as f:
                     data = json.load(f)
@@ -1885,9 +1600,6 @@ class App(ProgressParser):
                 for key in MODEL_PATHS:
                     if key not in changes and self._legacy_model_value(data.get(key)) == values[key]:
                         changes[key] = values[key]
-            if getattr(self, "settings_only", False):
-                for key in ("video", "workdir"):
-                    changes.pop(key, None)
             if changes:
                 data.update(changes)
                 write_json(SETTINGS, data)
@@ -1940,8 +1652,7 @@ class App(ProgressParser):
         if self.preview_proc and self.preview_proc.poll() is None:
             self.preview_proc.terminate()
             time.sleep(0.4)
-        if ((not self.workbench_receipt or self.v["video"].get().strip())
-                and not self._save_settings()):
+        if not self._save_settings():
             return
         self.root.after_cancel(self.poll_after)
         if self.track_probe_after is not None:
@@ -1953,14 +1664,13 @@ def main():
     parser = argparse.ArgumentParser(description="高光流水线视频任务")
     parser.add_argument("--video")
     parser.add_argument("--workdir")
-    parser.add_argument("--workbench-receipt", type=Path)
     options = parser.parse_args()
     root = tk.Tk()
     try:
         ttk.Style().theme_use("vista" if os.name == "nt" else "clam")
     except Exception:
         pass
-    App(root, video=options.video, workdir=options.workdir, workbench_receipt=options.workbench_receipt)
+    App(root, video=options.video, workdir=options.workdir)
     root.mainloop()
 
 

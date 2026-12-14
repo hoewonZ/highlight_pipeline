@@ -8,15 +8,18 @@ namespace WindowsTimeline;
 
 internal static class BackendRuntime
 {
-    public static string Python(string root, string? launchOverride = null)
+    public static string Python(string root, string? launchOverride = null, bool fallbackForMissingPath = false)
     {
         string configured = string.IsNullOrWhiteSpace(launchOverride)
             ? ReadSettings(root).Str("py") : launchOverride;
         if (!string.IsNullOrWhiteSpace(configured))
         {
             string executable = Environment.ExpandEnvironmentVariables(configured.Trim());
-            return executable.Contains('/') || executable.Contains('\\')
-                ? Path.GetFullPath(executable, root) : executable;
+            if (!executable.Contains('/') && !executable.Contains('\\'))
+                return executable;
+            string path = Path.GetFullPath(executable, root);
+            if (!fallbackForMissingPath || File.Exists(path))
+                return path;
         }
         foreach (string relative in new[] { "runtime/python/python.exe", ".venv-gpu/Scripts/python.exe" })
         {
@@ -27,7 +30,7 @@ internal static class BackendRuntime
         return "python";
     }
 
-    public static ProcessStartInfo StartInfo(string root, string python)
+    public static ProcessStartInfo StartInfo(string root, string python, bool configureMedia = true)
     {
         var start = new ProcessStartInfo(python)
         {
@@ -42,6 +45,8 @@ internal static class BackendRuntime
             StandardErrorEncoding = Encoding.UTF8,
         };
         start.Environment["PYTHONIOENCODING"] = "utf-8";
+        if (!configureMedia)
+            return start;
         string configured = ReadSettings(root).Str("ffmpeg_dir").Trim();
         string bundled = Path.Combine(root, "runtime", "ffmpeg", "bin");
         string tools = configured.Length > 0
@@ -58,8 +63,7 @@ internal static class BackendRuntime
 
     private static JsonObject ReadSettings(string root)
     {
-        string? configured = Environment.GetEnvironmentVariable("HIGHLIGHT_SETTINGS_FILE");
-        string path = string.IsNullOrWhiteSpace(configured) ? Path.Combine(root, ".gui_settings.json") : configured;
+        string path = WorkbenchStorage.SettingsPath(root);
         try
         {
             return JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8)) as JsonObject ?? new();

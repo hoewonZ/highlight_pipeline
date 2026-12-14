@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $OutputEncoding = [Console]::OutputEncoding
-$root = $PSScriptRoot
+$root = Split-Path -Parent $PSScriptRoot
 $settingsPath = if ($env:HIGHLIGHT_SETTINGS_FILE) {
     [IO.Path]::GetFullPath($env:HIGHLIGHT_SETTINGS_FILE)
 } else { Join-Path $root '.gui_settings.json' }

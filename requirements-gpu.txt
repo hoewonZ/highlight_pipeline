@@ -1,4 +1,4 @@
-# Install torch/torchvision/torchaudio from the cu128 index first (setup_gpu.bat).
+# For CUDA, the unified launcher's runtime installer uses the cu128 index for torch/torchvision/torchaudio.
 torch==2.8.0
 torchvision==0.23.0
 torchaudio==2.8.0

@@ -79,4 +79,4 @@
 .\.venv-gpu\Scripts\python.exe -m pip check
 ```
 
-依赖环境可通过 `setup_gpu.bat` 重建；`requirements-lock-gpu.txt` 记录本次实际安装版本。
+依赖环境可通过统一入口的环境安装重建。`requirements-lock-gpu.txt` 记录本次实际安装版本。

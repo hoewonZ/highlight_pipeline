@@ -17,7 +17,8 @@ class EnvironmentSetupScriptTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "pipeline").mkdir()
-            for name in ("Setup-Video-Environment.ps1", "requirements-gpu.txt", "requirements-lock-gpu.txt",
+            (root / "scripts").mkdir()
+            for name in ("scripts/Setup-Video-Environment.ps1", "requirements-gpu.txt", "requirements-lock-gpu.txt",
                          "requirements-paraformer.txt", "requirements-jianying.txt", "pipeline/bootstrap_runtime.py"):
                 shutil.copy(ROOT / name, root / name)
             settings = root / ".gui_settings.json"
@@ -26,7 +27,7 @@ class EnvironmentSetupScriptTests(unittest.TestCase):
             before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
             process = subprocess.run(
                 [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File",
-                 str(root / "Setup-Video-Environment.ps1"), "-Mode", "Test"],
+                 str(root / "scripts" / "Setup-Video-Environment.ps1"), "-Mode", "Test"],
                 env=env, cwd=root, capture_output=True, encoding="utf-8", timeout=30,
             )
             self.assertEqual(process.returncode, 0, process.stderr)

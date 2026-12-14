@@ -1,10 +1,10 @@
 # Windows 原生时间轴
 
-运行项目根目录的 `Launch-Windows-Timeline.cmd`。首次运行会用 .NET 8 SDK 编译。也可以在流水线主界面点击「Windows 时间轴」，带入当前工作目录和视频。编译后的程序使用 .NET 8 Desktop Runtime 和项目已有的 Python。FFmpeg 和 ffprobe 用于音轨切换、波形和异常电平扫描，视频解码依赖 Windows 已安装的编解码器。
+运行项目根目录的 `Launch-Video-Workbench.cmd` 并选择 `Windows WPF`。从首页新建任务或打开已有任务即可进入原生时间轴。编译使用 .NET 8 SDK，运行编译后的界面需要 .NET 8 Desktop Runtime。分析、预览数据和剪映草稿由 Python 后端处理。FFmpeg 和 ffprobe 用于音轨切换、波形和异常电平扫描，视频解码依赖 Windows 已安装的编解码器。
 
-分发时在工作台「设置 → 通用 → 运行环境」选择装有流水线依赖（含 tkinter）的 `python.exe` 和包含 `ffmpeg.exe`、`ffprobe.exe` 的目录。运行分析、原生预览、MKV 合并与剪映草稿的子进程沿用这些设置。也可在程序目录放置 `runtime/python/python.exe` 和 `runtime/ffmpeg/bin/`，或通过 `HIGHLIGHT_SETTINGS_FILE` 指定全局配置文件。使用工作台启动脚本时，自带环境还需包含 `pythonw.exe`。模型与缓存仍在「目录与模型」配置，剪映安装与草稿目录在「剪映草稿导出」配置。任务设置文件只记录任务参数。
+在工作台「设置 → 通用」选择装有流水线依赖的 `python.exe` 和包含 `ffmpeg.exe`、`ffprobe.exe` 的目录。分析、原生预览、MKV 合并与剪映草稿的子进程沿用这些设置。也可在程序目录放置 `runtime/python/python.exe` 和 `runtime/ffmpeg/bin/`，或通过 `HIGHLIGHT_SETTINGS_FILE` 指定全局配置文件。模型与缓存在「目录与模型」配置，剪映安装与草稿目录在「剪映草稿导出」配置。
 
-没有 Python 时，可双击 `Setup-Video-Environment.cmd`。它通过 PowerShell 提供安装和离线测试入口；工作台找不到 Python 时也会进入这个菜单。「测试安装脚本」只解析 PowerShell 脚本、检查需求清单的写法和打印模拟命令，不访问网络。只有选安装才会下载有签名的 Python 安装程序，并在程序目录下建立 `.venv-gpu`、准备依赖和所选阶段的模型。全部通过核验后，安装脚本才写入全局运行环境设置。
+没有 Python 时，可从统一入口选择 `Set up or check runtime`，也可在原生设置的「通用」页运行安装或离线检查。全部通过核验后才写入全局运行环境设置。
 
 - 界面按 HTML 版的三栏排列。左侧是对话，中间上方是播放器和工作目录、视频路径，下方是时间轴，右侧是预览轨道库。两侧可以折叠，拖动播放器下方的横条可以调高或调低视频区。
 - 点击「工作目录」可选择工作目录或 `result` 目录。也可以把目录或视频拖进窗口。

@@ -8,9 +8,9 @@ internal sealed class PipelineBridge(string root, string python)
 {
     private Process? process;
 
-    public async Task Read(JsonObject request, Action<JsonObject> receive)
+    public async Task Read(JsonObject request, Action<JsonObject> receive, bool configureMedia = true)
     {
-        var start = BackendRuntime.StartInfo(root, python);
+        var start = BackendRuntime.StartInfo(root, python, configureMedia);
         start.ArgumentList.Add("-u");
         start.ArgumentList.Add("-m");
         start.ArgumentList.Add("pipeline.native_pipeline");
