@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -19,20 +20,27 @@ class LegacyPhase1AdoptionTests(unittest.TestCase):
         root = Path(self.temp.name)
         video = root / 'source.mkv'
         video.write_bytes(b'source-identity')
+        started_at = datetime.fromtimestamp(video.stat().st_mtime + 1, timezone.utc)
+        self.provenance = dict(task_id='legacy-test', started_at=started_at.isoformat())
         self.cfg = make_config(str(video), workdir=str(root / 'work'))
         self.cfg['phase1']['scene'].update(images_per_scene=1, thumb_width=40)
-        self.provenance = dict(task_id='legacy-test', started_at=datetime.now(timezone.utc).isoformat())
         directory = Path(self.cfg['tmp']['frames'])
         directory.mkdir(parents=True)
         rows = []
         for idx in (1, 2):
             name = f'scene_{idx:03d}.jpg'
-            Image.new('RGB', (40, 30), 'orange').save(directory / name)
+            image_path = directory / name
+            Image.new('RGB', (40, 30), 'orange').save(image_path)
+            image_mtime = started_at.timestamp() + 1
+            os.utime(image_path, (image_mtime, image_mtime))
             rows.append(dict(idx=idx, start=idx-1, end=idx, frames=[name],
                              frame_times=[idx-1], frame_roles=['start']))
         self.path = Path(self.cfg['paths']['scenes'])
         write_json(self.path, dict(video=str(video), scenes=rows, stats=dict(n_scenes=2, fps=10, duration_sec=2),
                                    detection_config=self.cfg['phase1']['scene']))
+        result_mtime = started_at.timestamp() + 1
+        self.path.touch()
+        os.utime(self.path, (result_mtime, result_mtime))
         self.original = self.path.read_bytes()
 
     def tearDown(self):

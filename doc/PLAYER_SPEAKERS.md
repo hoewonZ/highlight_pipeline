@@ -1,6 +1,6 @@
 # 阶段 3 玩家声纹分类
 
-在 GUI「阶段3 · 音频分析 → 玩家声纹分类」可以开关分类并设置目标人数。Game 默认开启，Vlog 默认关闭，目标人数默认为 2。两种素材的开关和共用的人数随全局 GUI 设置保存。命令行可用 `--set phase3.player_voice_enabled=true` 显式开启，并用 `--set phase3.player_voice_count=3` 设置人数。开启时优先读取 `models/wavlm-base-plus-sv`，本地缺少模型目录时从 Hugging Face 加载 `microsoft/wavlm-base-plus-sv`。
+在原生工作台的「阶段3 · 音频分析 → 玩家声纹分类」中可以开关分类并设置目标人数。Game 默认开启，Vlog 默认关闭，目标人数默认为 2。两种素材的开关和共用人数保存在工作台设置中。命令行可用 `--set phase3.player_voice_enabled=true` 显式开启，并用 `--set phase3.player_voice_count=3` 设置人数。开启时优先读取 `models/wavlm-base-plus-sv`，本地缺少模型目录时从 Hugging Face 加载 `microsoft/wavlm-base-plus-sv`。
 
 声纹分类使用玩家音轨和已有转写区间。模型按声音特征聚类，因此也可以尝试区分同一性别的多位玩家。结果是 `player1`、`player2` 等声纹组，证据不足的句子保留为 `player_unknown`。人数是聚类目标，实际能分出的组数取决于音频。组编号属于当前录像。
 

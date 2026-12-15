@@ -1,6 +1,6 @@
 # Linux 云电脑验证
 
-适用范围：CPU 场景检测、Python 任务桥接、时间轴和预览数据编辑。这不是 Windows 原生界面的替代版本。建议使用 Python 3.12，并确保系统有 FFmpeg、FFprobe；Python 任务桥接还需可导入 tkinter，网页本身不需要 tkinter。
+适用范围：CPU 场景检测及原生工作台调用的 Python 任务和预览服务。建议使用 Python 3.12，并确保系统有 FFmpeg、FFprobe。项目不再使用 Python/Tk 界面或 HTML 时间轴。
 
 从项目根目录执行：
 
@@ -19,7 +19,7 @@ python -m pipeline.run --video "$d/sample.mp4" --workdir "$d/job" --phase 1
 python -m pipeline.preview --serve --dir "$d/job/result" --video "$d/sample.mp4" --port 8011
 ```
 
-云电脑浏览器打开 `http://127.0.0.1:8011/` 查看时间轴。服务仅监听回环地址，不要将任务数据或原始录像公开。退出预览服务后执行以下回归；含网页逻辑的评分测试需要 Node.js：
+预览服务只提供原生工作台使用的本地数据接口，根路径不承载网页。服务仅监听回环地址，不要将任务数据或原始录像公开。退出预览服务后执行以下回归：
 
 ```bash
 python -m pytest -q tests/test_native_task_settings.py \

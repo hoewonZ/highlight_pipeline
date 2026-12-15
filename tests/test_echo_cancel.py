@@ -15,7 +15,7 @@ from pipeline.checkpoints import phase3_key
 from pipeline.echo_cancel import estimate_delay, cancel_block, cancel_files, preprocessing_signature
 from pipeline.phase3 import write_wav, read_wav_mono, resolve_tracks
 from pipeline.preflight import phase_status
-from test_audio_flow import headless_app
+from pipeline.task_backend import task_audio_overrides, task_defaults
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = ROOT / "models/speexdsp/libspeexdsp-1.dll"
@@ -55,9 +55,9 @@ class DelayTests(unittest.TestCase):
         _, score = estimate_delay(a, b, 16000)
         self.assertLess(score, 0.08)
 
-    def test_gui_defaults_and_cache_signature_track_aec_setting(self):
-        app = headless_app()
-        self.assertTrue(app._overrides()["phase3.aec.enabled"])
+    def test_task_defaults_and_cache_signature_track_aec_setting(self):
+        values = task_defaults()
+        self.assertTrue(task_audio_overrides(values, 2)["phase3.aec.enabled"])
         cfg = make_config("test.mkv")
         before = preprocessing_signature(cfg)
         cfg["phase3"]["aec"]["enabled"] = False

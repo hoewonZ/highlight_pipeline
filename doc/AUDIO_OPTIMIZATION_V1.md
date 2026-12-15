@@ -49,9 +49,9 @@
 
 ## 使用及诊断
 
-重新打开 GUI，只选择阶段 3 即可。选择 reuse 时，旧版结果会因 analysis_version 不匹配而重新分析；已有抽轨和 Demucs 中间文件仍可复用。选择 redo 会连相关中间文件一起清理并重新分离。
+重新打开原生工作台，只选择阶段 3 即可。选择 reuse 时，旧版结果会因 analysis_version 不匹配而重新分析；已有抽轨和 Demucs 中间文件仍可复用。选择 redo 会连相关中间文件一起清理并重新分离。
 
-主要参数可在 GUI“高级”中设置：
+主要参数可在原生工作台任务设置中调整：
 
 ```text
 phase3.vad.merge_gap=0.6
@@ -62,7 +62,7 @@ phase3.asr.max_chunk=30.0
 
 过短、过轻的声音仍可能被能量 VAD 漏掉，需要抽样核对真实录音。若有漏字，可试着降低 sil_db（例如 -42）或 min_dur；这会增加处理量，也可能引入背景噪声。聚类移除后，所有玩家句子仍统一标 player。
 
-`speech.json` 保留原 speech/stats/video 字段，新增 analysis_version=2 和 timings；旧 HTML 会忽略这些新增字段，仍可读取。每路的详细调用记录写入：
+`speech.json` 保留原 speech/stats/video 字段，新增 analysis_version=2 和 timings；现有流水线仍可读取这些新增字段。每路的详细调用记录写入：
 
 ```text
 <工作目录>/tmp/asr_tmp/voice_metrics.json

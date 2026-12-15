@@ -2,14 +2,12 @@
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
 
 from PIL import Image
 
 from pipeline.build_jianying import build_content
-from pipeline.jianying_gui import DraftGenerator, generation_error_guidance
+from pipeline.jianying_runtime import generation_error_guidance
 from tests import test_draft_frame_alignment as frame_fixture
 
 
@@ -69,26 +67,6 @@ class GenerationErrorGuidanceTests(unittest.TestCase):
         self.assertIn('重新选择', generation_error_guidance(FileNotFoundError('missing.wav')))
         self.assertIn('技术信息', generation_error_guidance(RuntimeError('unknown error')))
 
-    def test_failure_popup_and_copyable_log_show_instructions(self):
-        app = object.__new__(DraftGenerator)
-        app.status = SimpleNamespace(set=Mock())
-        app.generate_button = SimpleNamespace(configure=Mock())
-        app.save_button = SimpleNamespace(configure=Mock())
-        app.log = SimpleNamespace(delete=Mock(), insert=Mock())
-        app.pending = app.pending_report = {'old': True}
-        app.generating = True
-        error = ValueError('Missing dialogue text: {}')
-        with patch('pipeline.jianying_gui.messagebox.showerror') as show:
-            app._finish_generation(None, error)
-        self.assertFalse(app.generating)
-        self.assertIsNone(app.pending)
-        self.assertIsNone(app.pending_report)
-        app.generate_button.configure.assert_called_once_with(state='normal')
-        self.assertIn('操作指引', show.call_args.args[0])
-        self.assertIn('保存预览轨', show.call_args.args[1])
-        log = app.log.insert.call_args.args[1]
-        self.assertIn('补全该对白文字', log)
-        self.assertIn(str(error), log)
 
 
 if __name__ == '__main__':

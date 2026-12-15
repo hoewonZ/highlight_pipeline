@@ -75,7 +75,7 @@ foreach ($manifest in $manifests) {
 }
 
 function Test-Manifests {
-    foreach ($name in @('requirements-gpu.txt', 'requirements-jianying.txt', 'requirements-paraformer.txt', 'requirements-lock-gpu.txt')) {
+    foreach ($name in @('requirements-gpu.txt', 'requirements-jianying.txt', 'requirements-paraformer.txt')) {
         $count = 0
         $lineNumber = 0
         foreach ($raw in Get-Content -LiteralPath (Join-Path $root $name) -Encoding UTF8) {

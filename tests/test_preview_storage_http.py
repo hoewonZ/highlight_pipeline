@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 import urllib.request
 
 
@@ -14,6 +15,7 @@ class PreviewStorageHttpTests(unittest.TestCase):
             work = Path(directory)
             result = work / 'result'
             result.mkdir()
+            (result / 'game_sound.json').write_text('{}', encoding='utf-8')
             source = {'schema_version': 1, 'revision': 'generated', 'tracks': [
                 {'id': 'pv-generated', 'name': '已生成的预览', 'clips': [
                     {'src': 'sc1', 'track': 'scenes', 'sub': 'gameplay', 'start': 0, 'end': 2}]}]}
@@ -26,6 +28,14 @@ class PreviewStorageHttpTests(unittest.TestCase):
             try:
                 base = process.stdout.readline().strip()
                 self.assertTrue(base.startswith('http://127.0.0.1:'), base)
+                with urllib.request.urlopen(base + 'data/game_sound.json', timeout=10) as response:
+                    self.assertEqual(json.load(response), {})
+                for method in ('GET', 'HEAD'):
+                    with self.subTest(method=method), self.assertRaises(urllib.error.HTTPError) as caught:
+                        urllib.request.urlopen(
+                            urllib.request.Request(base + 'pipeline/preview.py', method=method), timeout=10)
+                    self.assertEqual(caught.exception.code, 404)
+                    caught.exception.close()
 
                 def request(document=None):
                     body = json.dumps(document).encode() if document is not None else None

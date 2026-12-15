@@ -246,7 +246,7 @@ def resolve_edge_placement(placement: dict, canvas: dict, media_width: float,
 
 
 # Jianying ships these fonts under terse file names. The display names are
-# derived from each font's internal family name (read with Pillow) so the GUI
+# derived from each font's internal family name (read with Pillow) so the UI
 # can show readable Chinese labels instead of "zh-hans" / "en".
 FONT_DISPLAY_NAMES = {
     'zh-hans': '思源黑体 · 简体中文',
@@ -494,7 +494,7 @@ def _normalize_color(value) -> list[float]:
 
 
 def merge_subtitle_style(raw: dict | None) -> dict:
-    """Validate GUI/CLI input and fill in the supplied draft defaults."""
+    """Validate native/CLI input and fill in the supplied draft defaults."""
     if raw is None:
         return {'mode': 'template'}
     style = deepcopy(DEFAULT_SUBTITLE_STYLE)

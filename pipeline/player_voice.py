@@ -231,7 +231,7 @@ def _embeddings(parts, model_dir, device):
 
 
 def measure_dialogue_levels(rows, audio, sample_rate=16000):
-    """Store whole-line RMS/peak dBFS on the analysed player track, before GUI gain."""
+    """Store whole-line RMS/peak dBFS before the configured player gain."""
     import numpy as np
 
     for row in rows:

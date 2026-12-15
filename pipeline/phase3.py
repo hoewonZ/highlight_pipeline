@@ -545,7 +545,7 @@ def _demucs_separate(src, sep, p3, tag, keep_background=True):
 
 
 def _audio_progress_logger(label):
-    """Keep long-running extraction visible without flooding the GUI log."""
+    """Report long-running extraction progress without flooding the workbench log."""
     last_bucket = -1
     def report(percent):
         nonlocal last_bucket
@@ -631,7 +631,7 @@ def _prepare_source_tracks(cfg, p3, *, preview_only=False):
         else:
             wav_jobs.append((preview, wav, manifest, key))
 
-    # Hold the same per-output locks as HTML and the draft GUI. Recheck after
+    # Hold the same per-output locks as the native preview and draft export. Recheck after
     # acquiring them because another process may have completed extraction.
     with ExitStack() as locks:
         for path, _ in sorted(source_files, key=lambda item: os.path.normcase(os.path.realpath(item[0]))):
@@ -647,7 +647,7 @@ def _prepare_source_tracks(cfg, p3, *, preview_only=False):
             prepare_audio_outputs(source_audio, [(wav, analysis_audio_args(sr))],
                                   progress=_audio_progress_logger(f'转换 {os.path.basename(wav)}'))
             cache_record(manifest, key, [wav])
-    print(f"[p3] HTML / 草稿共用原始音轨就绪: {preview_dir}", flush=True)
+    print(f"[p3] 原生预览 / 草稿共用原始音轨就绪: {preview_dir}", flush=True)
     write_json(str(preview_dir / "labels.json"), labels)
     return tracks
 

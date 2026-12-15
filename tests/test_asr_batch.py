@@ -11,7 +11,7 @@ import numpy as np
 
 from pipeline import phase3
 from pipeline.asr_batch import transcribe_batch
-from test_audio_flow import headless_app
+from pipeline.task_backend import task_audio_overrides, task_defaults
 
 
 class NativeBatchTests(unittest.TestCase):
@@ -116,14 +116,14 @@ class BatchDispatchTests(unittest.TestCase):
                                       0, "zh", 5, folder, "voice", batch_size=4, max_chunk=60)
         self.assertEqual(groups, [(0, 30), (30, 60)])
 
-    def test_gui_batch_size_is_passed_to_shared_asr_config(self):
-        app = headless_app()
-        self.assertEqual(app._overrides()["phase3.asr.batch_size"], 4)
-        app.v["asr_batch"].set("1")
-        self.assertEqual(app._overrides()["phase3.asr.batch_size"], 1)
-        app.v["asr_batch"].set("0")
+    def test_task_batch_size_is_passed_to_shared_asr_config(self):
+        values = task_defaults()
+        self.assertEqual(task_audio_overrides(values, 2)["phase3.asr.batch_size"], 4)
+        values["asr_batch"] = "1"
+        self.assertEqual(task_audio_overrides(values, 2)["phase3.asr.batch_size"], 1)
+        values["asr_batch"] = "0"
         with self.assertRaises(ValueError):
-            app._overrides()
+            task_audio_overrides(values, 2)
 
 
 if __name__ == "__main__":

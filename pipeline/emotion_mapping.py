@@ -12,7 +12,7 @@ COMPANION_CONFIG_PATH = Path(__file__).with_name('companion_emotions.json')
 
 @lru_cache(maxsize=1)
 def emotion_map() -> dict[str, dict]:
-    """Load the project-owned expression map used by both HTML and draft export."""
+    """Load the project-owned expression map used by the native timeline and draft export."""
     data = json.loads(CONFIG_PATH.read_text(encoding='utf-8'))
     if not isinstance(data, dict) or not data:
         raise ValueError(f'表情配置无效: {CONFIG_PATH}')

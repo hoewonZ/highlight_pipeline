@@ -2,12 +2,10 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
-import tkinter as tk
 import unittest
 from unittest.mock import patch
 
 from pipeline.audio_cache import ensure_source_audio, ensure_source_audios, prepare_audio_outputs
-from pipeline.jianying_gui import DraftGenerator
 
 
 class AudioProgressTests(unittest.TestCase):
@@ -55,47 +53,7 @@ class AudioProgressTests(unittest.TestCase):
             self.assertEqual(values, [None, 100.0])
             self.assertEqual(output.stat().st_mtime_ns, before)
 
-    def test_saved_settings_are_preserved_and_stale_preview_cannot_be_saved(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = tk.Tk()
-            root.withdraw()
-            app = DraftGenerator(root, workspace=folder)
-            try:
-                app.save_workspace_config()
-                snapshot = {'settings_state': app._generation_state(),
-                            'config_bytes': app.workspace_config.read_bytes()}
-                app.generating = True
-                app.game_volume.set('42')
-                app.save_workspace_config()
-                self.assertTrue(app._generation_settings_changed)
-                self.assertEqual(json.loads(app.workspace_config.read_text(encoding='utf-8'))['game_volume'], '42')
-                with patch('pipeline.jianying_gui.messagebox.showwarning') as warning:
-                    app._finish_generation(({'duration': 100}, {}, snapshot), None)
-                    warning.assert_called_once()
-                self.assertIsNone(app.pending)
-                self.assertEqual(json.loads(app.workspace_config.read_text(encoding='utf-8'))['game_volume'], '42')
-                self.assertIn('重新生成', app.status.get())
-            finally:
-                app.close()
 
-    def test_unsaved_changes_are_also_detected(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = tk.Tk()
-            root.withdraw()
-            app = DraftGenerator(root, workspace=folder)
-            try:
-                app.save_workspace_config()
-                snapshot = {'settings_state': app._generation_state(),
-                            'config_bytes': app.workspace_config.read_bytes()}
-                app.generating = True
-                app.name.set('edited while processing')
-                with patch('pipeline.jianying_gui.messagebox.showwarning') as warning:
-                    app._finish_generation(({'duration': 100}, {}, snapshot), None)
-                    warning.assert_called_once()
-                self.assertIsNone(app.pending)
-                self.assertEqual(app.name.get(), 'edited while processing')
-            finally:
-                app.close()
 
 
 if __name__ == '__main__':

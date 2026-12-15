@@ -13,8 +13,9 @@ import time
 import uuid
 
 from pipeline.common import write_json
-from pipeline.gui import (App, NO_CONSOLE, PHASE_LABELS, ROOT, SETTINGS, ProgressParser,
-                          fmt_dur, task_defaults, task_jobs, task_overrides)
+from pipeline.task_backend import (NO_CONSOLE, PHASE_LABELS, ROOT, SETTINGS, ProgressParser,
+                                   fmt_dur, legacy_model_value, task_defaults, task_jobs,
+                                   task_overrides)
 from pipeline.mkv_merge import merge_files
 from pipeline.player_voice import MAX_PLAYERS
 from pipeline.runtime_settings import (MODEL_PATHS, PHASE3_TASK_SETTINGS, TASK_SETTINGS, cache_environment,
@@ -57,7 +58,7 @@ def preferences(settings=None):
         if key in saved:
             value = saved[key]
             if key in MODEL_PATHS and "model_root" not in saved:
-                value = App._legacy_model_value(value)
+                value = legacy_model_value(value)
             if isinstance(default, bool):
                 values[key] = value.lower() in ("1", "true", "yes", "on") if isinstance(value, str) else bool(value)
             else:

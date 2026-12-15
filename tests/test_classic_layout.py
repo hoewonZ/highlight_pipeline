@@ -3,9 +3,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
-import tkinter as tk
 import unittest
-from unittest.mock import patch
 
 from PIL import Image
 
@@ -14,7 +12,6 @@ from pipeline.build_jianying import (
     CLASSIC_TEXT_Y, DEFAULT_LAYOUT_POSITIONS, build_content,
     classic_layout_positions, classic_speaker_layouts, resolve_edge_placement,
 )
-from pipeline.jianying_gui import DraftGenerator
 from tests import test_draft_frame_alignment as frame_fixture
 
 
@@ -122,94 +119,6 @@ class ClassicLayoutTests(unittest.TestCase):
             self.assertEqual(Path(materials[segment['material_id']]['path']).name, 'Chat.png')
 
 
-class ClassicLayoutGuiTests(unittest.TestCase):
-    def test_default_toggle_preview_and_saved_custom_settings(self):
-        with tempfile.TemporaryDirectory() as folder:
-            workspace = Path(folder)
-            Image.new('RGBA', (160, 80), 'red').save(workspace/'Playing.png')
-            preview = {'tracks': [{'id': 'test', 'clips': [
-                {'track': 'voice', 'sub': 'player', 'player_id': i, 'start': i, 'end': i+.5,
-                 'label': '你好'} for i in (1, 2)]}]}
-            (workspace/'preview_tracks.json').write_text(json.dumps(preview), encoding='utf-8')
-            (workspace/'jianying_config.json').write_text(json.dumps({'people': {
-                'player:1': {'gif_slot': 'right'}, 'player:2': {'gif_slot': 'right'}}}), encoding='utf-8')
-            root = tk.Tk()
-            app = DraftGenerator(root, workspace=workspace)
-            try:
-                root.update()
-                self.assertTrue(app.classic_layout.get())
-                self.assertFalse(app.classic_swap_avatars.get())
-                self.assertEqual([app.person_side_boxes[p].get() for p in app.people], ['left', 'right'])
-                self.assertEqual([app.person_layout_vars[p]['gif_slot'].get() for p in app.people], ['right', 'right'])
-                self.assertEqual(app.style_size.get(), '10')
-                custom = deepcopy(app.layout_positions)
-                app.person_dirs['player:1'].set(folder)
-                root.update()
-                app._edit_person(next(label for label, person in app.person_labels.items() if person == 'player:1'))
-                key = app.person_layout_vars['player:1']['gif_layout'].get()
-                left, top, width, height = app._canvas_rect()
-                x1, _, _, y2 = app._layout_bounds[key]
-                self.assertAlmostEqual(x1-left, width*.125, delta=1)
-                self.assertAlmostEqual(top+height-y2, height*.025, delta=1)
-                self.assertTrue(app.scale_slider.instate(['disabled']))
-                app.classic_swap_check.invoke()
-                self.assertTrue(app.classic_swap_avatars.get())
-                self.assertEqual([app.person_side_boxes[p].get() for p in app.people], ['right', 'left'])
-                self.assertEqual(app._effective_layout_positions()[key]['edge_anchor']['side'], 'right')
-                app.person_selected['player:1'].set(False)
-                app._players_changed()
-                self.assertEqual(app.person_side_boxes['player:2'].get(), 'left')
-                self.assertTrue(app.classic_swap_check.instate(['disabled']))
-                self.assertEqual(app._current_person(), 'player:2')
-                app.person_selected['player:1'].set(True)
-                app._players_changed()
-                self.assertFalse(app.classic_swap_check.instate(['disabled']))
-                # Generation snapshots must use the displayed preset rather
-                # than the separate custom settings retained on disk.
-                video = workspace/'source.mkv'
-                video.touch()
-                app.video.set(str(video))
-                app.audio_streams = (0, 1)
-                with patch.object(app, '_version_reference', return_value={}), \
-                        patch('pipeline.jianying_gui.threading.Thread') as thread:
-                    app.generate()
-                snapshot = thread.call_args.kwargs['args'][0]
-                self.assertTrue(snapshot['classic_layout'])
-                self.assertTrue(snapshot['classic_swap_avatars'])
-                self.assertEqual(snapshot['speaker_layouts']['player:1']['gif_slot'], 'right')
-                self.assertEqual(snapshot['speaker_layouts']['player:2']['gif_slot'], 'left')
-                self.assertEqual(snapshot['subtitle_style']['size'], 10)
-                self.assertEqual(snapshot['layout_positions'][key]['scale']['x'], CLASSIC_AVATAR_SCALE)
-                for layout in snapshot['speaker_layouts'].values():
-                    self.assertEqual(layout['subtitle_style']['size'], 10)
-                app.generating = False
-                # Disabling the preset restores exactly the saved manual setup.
-                app.classic_layout_check.invoke()
-                self.assertFalse(app.classic_layout.get())
-                self.assertEqual(app.layout_positions, custom)
-                self.assertEqual(app._effective_layout_positions(), custom)
-                self.assertFalse(app.scale_slider.instate(['disabled']))
-                self.assertTrue(app.classic_swap_check.instate(['disabled']))
-                self.assertEqual([app.person_side_boxes[p].get() for p in app.people], ['right', 'right'])
-                app.classic_layout_check.invoke()
-                self.assertEqual(app.layout_positions, custom)
-                saved = json.loads(app.workspace_config.read_text(encoding='utf-8'))
-                self.assertTrue(saved['classic_layout'])
-                self.assertTrue(saved['classic_swap_avatars'])
-                self.assertEqual(saved['layout_positions'], custom)
-                # A saved explicit opt-out remains disabled on reopening.
-                app.classic_layout_check.invoke()
-            finally:
-                app.close()
-            root = tk.Tk()
-            root.withdraw()
-            app = DraftGenerator(root, workspace=workspace)
-            try:
-                self.assertFalse(app.classic_layout.get())
-                self.assertTrue(app.classic_swap_avatars.get())
-                self.assertEqual(app.layout_positions, custom)
-            finally:
-                app.close()
 
 
 if __name__ == '__main__':

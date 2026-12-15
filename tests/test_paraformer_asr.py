@@ -23,15 +23,13 @@ class AlignmentRowsTests(unittest.TestCase):
         self.assertEqual(''.join(r['text'] for r in rows), ''.join(words))
         self.assertTrue(all(len(r['text'])<=28 and r['end']-r['start']<=6.001 for r in rows))
 
-    def test_gui_routes_independent_alignment_settings(self):
-        from test_audio_flow import headless_app
+    def test_task_routes_independent_alignment_settings(self):
         from pipeline.config import make_config
         from pipeline.checkpoints import phase3_key
-        app = headless_app()
-        app.v['asr_backend'].set('paraformer')
-        app.v['fa_device'].set('cuda')
-        app.v['fa_batch'].set('8')
-        cfg = make_config('test.mkv', patch=app._overrides())
+        from pipeline.task_backend import task_audio_overrides, task_defaults
+        values = task_defaults()
+        values.update(asr_backend='paraformer', fa_device='cuda', fa_batch='8')
+        cfg = make_config('test.mkv', patch=task_audio_overrides(values, 2))
         self.assertEqual(cfg['phase3']['asr']['fa_batch_size'], 8)
         self.assertEqual(cfg['phase3']['asr']['fa_device'], 'cuda')
         before = phase3_key(cfg)

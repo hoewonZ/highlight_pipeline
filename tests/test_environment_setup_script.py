@@ -18,7 +18,7 @@ class EnvironmentSetupScriptTests(unittest.TestCase):
             root = Path(directory)
             (root / "pipeline").mkdir()
             (root / "scripts").mkdir()
-            for name in ("scripts/Setup-Video-Environment.ps1", "requirements-gpu.txt", "requirements-lock-gpu.txt",
+            for name in ("scripts/Setup-Video-Environment.ps1", "requirements-gpu.txt",
                          "requirements-paraformer.txt", "requirements-jianying.txt", "pipeline/bootstrap_runtime.py"):
                 shutil.copy(ROOT / name, root / name)
             settings = root / ".gui_settings.json"

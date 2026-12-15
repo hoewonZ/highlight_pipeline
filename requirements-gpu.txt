@@ -1,7 +1,4 @@
-# For CUDA, the unified launcher's runtime installer uses the cu128 index for torch/torchvision/torchaudio.
-torch==2.8.0
-torchvision==0.23.0
-torchaudio==2.8.0
+# The runtime installer installs the matching CPU or CUDA PyTorch build before this manifest.
 numpy==1.26.4
 scipy>=1.11,<2
 faster-whisper==1.2.1
@@ -17,5 +14,5 @@ demucs==4.0.1
 librosa>=0.11,<1
 soundfile>=0.13,<1
 scenedetect>=0.6.7,<0.7
-opencv-python>=4.10,<4.12
+opencv-python-headless>=4.10,<4.12
 Pillow>=10,<13

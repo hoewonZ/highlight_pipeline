@@ -1,4 +1,4 @@
-"""Portable, editable cover layers shared by preview tracks and the draft GUI.
+"""Portable, editable cover layers shared by preview tracks and native draft export.
 
 Coordinates and font sizes use a 1920 x 1080 design canvas (or canvas_size).
 Images are never modified; only the final draft cover is flattened.
@@ -156,7 +156,7 @@ def save_track_covers(preview_path, track_id, covers, selected_id, default_font=
 
 def render_cover(cover, base, default_font='', size=None, return_bounds=False, *, background_image=None,
                  capture_layer=None):
-    """Render the exact same layers for Tk display, PNG export and draft JPEG."""
+    """Render the same layers for PNG export and draft JPEG."""
     validate_cover(cover)
     design_w, design_h = cover.get('canvas_size', [1920, 1080])
     width, height = size or (int(design_w), int(design_h))

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""为根目录 timeline.html 提供阶段产物、视频和预览轨道服务。
+"""为 Windows 原生工作台提供阶段产物、视频和预览轨道数据 API。
 
 用法：python -m pipeline.preview --serve --dir <产物目录> [--video <视频路径>]
 """
@@ -150,7 +150,7 @@ def validate_preview_tracks(data, speech=None):
 
 
 def serve(result_dir, video_path=None, port=8011):
-    """为共享根目录浏览页提供当前 result JSON 与可选视频。"""
+    """为原生工作台提供当前项目的数据与媒体。"""
     import http.server
     import socketserver
     result_dir = os.path.abspath(result_dir)
@@ -163,7 +163,7 @@ def serve(result_dir, video_path=None, port=8011):
     dialogue_lock = threading.Lock()
 
     def document_lock(path):
-        # Desktop and browser previews can be served by different processes.
+        # Multiple native workbench sessions may read the same task data.
         return resource_lock('preview-document:' + os.path.normcase(os.path.realpath(path)))
 
     def read_previews():
@@ -319,17 +319,22 @@ def serve(result_dir, video_path=None, port=8011):
                 if staging_path and os.path.isfile(staging_path):
                     os.unlink(staging_path)
 
+        def send_head(self):
+            from urllib.parse import urlsplit, unquote
+            route = unquote(urlsplit(self.path).path)
+            name = os.path.basename(route)
+            suffix = os.path.splitext(name)[1].lower()
+            if (route == f"/data/{name}" and suffix == ".json"
+                    or route == f"/frames/{name}" and suffix in (".jpg", ".jpeg", ".png", ".webp")):
+                return super().send_head()
+            self.send_error(404)
+            return None
+
         def translate_path(self, path):
             from urllib.parse import urlsplit, unquote
             route = unquote(urlsplit(path).path)
-            if route.startswith("/data/"):
-                return os.path.join(result_dir, os.path.basename(route))
-            if route.startswith("/frames/"):
-                name = os.path.basename(route)
-                if os.path.splitext(name)[1].lower() not in (".jpg", ".jpeg", ".png", ".webp"):
-                    name = "__missing_thumbnail__"
-                return os.path.join(os.path.dirname(result_dir), "tmp", "frames", name)
-            return super().translate_path(path)
+            folder = result_dir if route.startswith("/data/") else os.path.join(tmp_dir, "frames")
+            return os.path.join(folder, os.path.basename(route))
 
         def do_GET(self):
             from urllib.parse import parse_qs, unquote, urlsplit
@@ -464,7 +469,8 @@ def serve(result_dir, video_path=None, port=8011):
                 self._send_video()
                 return
             if route == "/":
-                self.path = "/timeline.html"
+                self.send_error(404, "原生工作台通过 API 访问此服务")
+                return
             return super().do_GET()
 
         def _send_video(self):
@@ -536,7 +542,7 @@ def serve(result_dir, video_path=None, port=8011):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="启动统一时间轴页面的数据服务")
+    ap = argparse.ArgumentParser(description="启动原生工作台的本地数据服务")
     ap.add_argument("--dir", required=True, help="阶段产物目录")
     ap.add_argument("--video", default=None, help="视频路径（可省略）")
     ap.add_argument("--serve", action="store_true", help="启动预览服务")

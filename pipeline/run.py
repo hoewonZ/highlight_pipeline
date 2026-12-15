@@ -348,9 +348,6 @@ def main():
     summary('run', '本次执行汇总', stage_times + [
         ('总耗时', f'{time.perf_counter()-total_started:.2f}s'), ('结果目录', cfg['result_dir'])])
     print("\n[run] 全部完成。结果在", cfg["result_dir"])
-    print("[run] 需要多轨时间轴 HTML 预览时，用独立预览工具（不属于流水线步骤）：")
-    print(f'      python -m pipeline.preview --dir "{cfg["result_dir"]}" '
-          f'--video "{cfg["video"]}" --serve')
 
 
 if __name__ == "__main__":

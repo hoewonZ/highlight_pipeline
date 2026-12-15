@@ -16,8 +16,8 @@ import tempfile
 
 from pipeline import build_jianying as builder
 from pipeline.common import read_json, write_json
-from pipeline.jianying_gui import (SETTINGS, USER_DRAFTS, ensure_jianying_closed,
-                                   generation_error_guidance, same_draft_folder)
+from pipeline.jianying_runtime import (SETTINGS, USER_DRAFTS, ensure_jianying_closed,
+                                       generation_error_guidance, same_draft_folder)
 from pipeline.player_profiles import export_profile, load_profiles, profile_directories, selected_profile
 from pipeline.player_settings import expression_directory, load_player_settings
 from pipeline.resource_locks import resource_lock
@@ -77,7 +77,7 @@ def save_defaults(values):
 
 
 def save_project_layout(workspace, track, settings, visual):
-    """Persist only the edited layout in the same format as the Tk workspace."""
+    """Persist only the edited layout in the project settings format."""
     path = workspace.resolve() / "jianying_config.json"
     with resource_lock("draft-project-layout:" + os.path.normcase(str(path))):
         project = read_object(path)

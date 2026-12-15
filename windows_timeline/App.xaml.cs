@@ -16,7 +16,10 @@ public partial class App : Application
             ?? Ancestors(AppContext.BaseDirectory).Concat(Ancestors(Environment.CurrentDirectory))
                 .FirstOrDefault(path => File.Exists(Path.Combine(path, "pipeline", "preview.py")))
             ?? Environment.CurrentDirectory);
-        if (options.GetValueOrDefault("--home") == "1")
+        bool openHome = options.TryGetValue("--home", out var home)
+            ? home == "1"
+            : !options.ContainsKey("--dir") && !options.ContainsKey("--video");
+        if (openHome)
         {
             new WorkbenchWindow(root).Show();
             return;
