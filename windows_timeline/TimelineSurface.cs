@@ -339,7 +339,18 @@ public sealed class TimelineSurface : FrameworkElement
         SetHorizontalOffset(DisplayTime(value) * scale - BodyWidth / 3);
     }
 
+    internal void LocatePlaybackTime(double value)
+    {
+        double visible = DisplayTime(value);
+        if (visible < left || visible >= left + span)
+            SetHorizontalOffset(visible * scale - BodyWidth / 3);
+        else
+            InvalidateVisual();
+    }
+
     internal double CompactSourceTime(double value) => SourceTime(DisplayTime(value));
+    internal double ToTimelineTime(double sourceTime) => DisplayTime(sourceTime);
+    internal double ToSourceTime(double timelineTime) => SourceTime(timelineTime);
 
     internal void Waveform(IReadOnlyList<(double Time, double Min, double Max)> original,
         IReadOnlyList<(double Time, double Min, double Max)> shifted)
@@ -1199,10 +1210,11 @@ public sealed class TimelineSurface : FrameworkElement
         double time = TimeAt(point.X);
         int lane = LaneAt(point);
         var previewLane = lane >= 0 && lanes[lane].Key.Preview;
+        bool previewSceneLane = previewLane && Kinds[lanes[lane].Key.Kind] == "scenes";
         LaneKey? dialogueLane = hit == null && previewLane && Kinds[lanes[lane].Key.Kind] == "voice" ? lanes[lane].Key : null;
         bool inSelection = hit == null && previewLane &&
             BoundsOf(selected.Where(row => row.IsPreview)) is { } range && time >= range.Start && time <= range.End;
-        ContextClip?.Invoke(hit?.Row, inSelection, SourceTime(time), ruler, dialogueLane);
+        ContextClip?.Invoke(hit?.Row, inSelection || previewSceneLane && hit == null, SourceTime(time), ruler, dialogueLane);
         e.Handled = true;
     }
 

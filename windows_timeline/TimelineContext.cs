@@ -103,7 +103,11 @@ public partial class TimelineWindow
                 menu.Items.Add(new Separator());
         }
         if (row == null)
+        {
+            if (time is double blankTime && CurrentPreview is { } preview && ViewKey == preview.Str("id"))
+                AddContext(menu, "引用当前场景", () => AddSceneAtTime(preview, blankTime));
             return;
+        }
         AddContext(menu, "关联", () => AddOverlappingSources(row));
         if (row.Kind == "scenes")
             AddSplitCommands(menu, row, time);
@@ -165,6 +169,7 @@ public partial class TimelineWindow
         AddContext(menu, "关联左侧临近场景", () => Adjacent(true));
         AddContext(menu, "关联右侧临近场景", () => Adjacent(false));
     }
+
 
     private void DialogueContext(ContextMenu menu, TimelineRow row)
     {

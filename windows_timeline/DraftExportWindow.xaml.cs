@@ -483,7 +483,9 @@ public partial class DraftExportWindow : Window
             var result = await DraftExportBackend.Request(root, python, request, progress);
             complete = result.Str("output");
             string label = result.Flag("overwritten") ? "已覆盖现有草稿" : "草稿已生成";
-            Status.Text = $"{label} · {TimeSpan.FromMilliseconds(result.Num("duration") / 1000):g} · {result.Num("dialogues"):0} 条对白"
+            var latestSource = TimeSpan.FromMilliseconds(result.Num("latest_source_end_us") / 1000);
+            Status.Text = $"{label} · {TimeSpan.FromMilliseconds(result.Num("duration") / 1000):g} · "
+                + $"{result.Num("picture_segments"):0} 段画面 · 最晚原片 {latestSource:hh\\:mm\\:ss} · {result.Num("dialogues"):0} 条对白"
                 + (result.Num("skipped") > 0 ? $" · 跳过 {result.Num("skipped"):0} 条时间异常对白" : "");
             OpenOutput.Visibility = Visibility.Visible;
             Confirm.Visibility = Visibility.Collapsed;
@@ -508,8 +510,18 @@ public partial class DraftExportWindow : Window
 
     private void OpenOutputClick(object sender, RoutedEventArgs e)
     {
-        if (complete != null && Directory.Exists(complete))
-            Process.Start(new ProcessStartInfo(complete) { UseShellExecute = true });
+        string? executable = new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Jianying_Pro", "剪映专业版.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Jianying_Pro", "JianyingPro.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Jianying_Pro", "剪映专业版.exe")
+        }.FirstOrDefault(File.Exists);
+        if (executable == null)
+        {
+            MessageBox.Show(this, "找不到剪映启动程序。", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        Process.Start(new ProcessStartInfo(executable) { UseShellExecute = true });
     }
 
     private void CancelClick(object sender, RoutedEventArgs e) => Close();

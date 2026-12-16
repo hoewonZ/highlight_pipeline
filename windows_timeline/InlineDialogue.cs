@@ -12,13 +12,17 @@ public partial class TimelineWindow
     {
         var edits = changed.Distinct().Where(row => row.IsPreview)
             .Select(row => (row, selected: Rows.SelectedItems.Contains(row)))
-            .Where(edit => edit.row.Data.Flag("selected") != edit.selected).ToArray();
+            .ToArray();
         if (edits.Length == 0 || CurrentPreview is not { } track)
             return;
-        CapturePreview(track);
         foreach (var (row, selected) in edits)
-            row.Data["selected"] = selected;
-        RefreshLibrary();
+        {
+            string key = PreviewSelectionKey(track.Str("id"), row.Id);
+            if (selected)
+                selectedPreviewClips.Add(key);
+            else
+                selectedPreviewClips.Remove(key);
+        }
     }
 
     private static bool CanAssignPlayer(TimelineRow row) => row.CanPickPlayer;

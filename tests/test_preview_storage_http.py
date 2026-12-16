@@ -51,7 +51,11 @@ class PreviewStorageHttpTests(unittest.TestCase):
                      'label': '手动加入的对白', 'subtitle_override': {'size': 19, 'color': '#33CCFF', 'x': 35, 'y': 80}},
                     {'src': 'virtual-scene:test', 'track': 'scenes', 'sub': 'dialogue',
                      'start': 5, 'end': 6, 'virtual_scene': True, 'virtual_voice_src': 'sp0'},
-                    {'src': 'zn0', 'track': 'zones', 'sub': 'ambience', 'start': 4, 'end': 7}])
+                    {'src': 'zn0', 'track': 'zones', 'sub': 'ambience', 'start': 4, 'end': 7},
+                    {'src': 'preview-split:first-gap', 'track': 'scenes', 'sub': 'gameplay',
+                     'start': 2, 'end': 3, 'scene_split': {'source': 'sc1', 'start': 2, 'end': 3}},
+                    {'src': 'preview-split:second-gap', 'track': 'scenes', 'sub': 'gameplay',
+                     'start': 4, 'end': 5, 'scene_split': {'source': 'sc1', 'start': 4, 'end': 5}}])
                 saved = request(loaded)
                 reloaded = request()
                 self.assertEqual(reloaded['revision'], saved['revision'])

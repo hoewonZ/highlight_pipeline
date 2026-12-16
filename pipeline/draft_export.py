@@ -407,7 +407,7 @@ def layout_settings(track, settings, visual=None, profile=None):
             layout[item["gif_layout"]] = edits["avatar"]
         if "style" in edits and not classic:
             item["subtitle_style"] = {**builder.merge_subtitle_style(item.get("subtitle_style") or style), **edits["style"]}
-    return {"layout_positions": layout, "subtitle_style": style, "selected_people": enabled,
+    return {"layout_positions": layout, "subtitle_style": style, "selected_people": enabled, "classic_layout": classic,
             "emotion_dirs": folders, "speaker_positions": sides, "speaker_layouts": layouts}
 
 
@@ -625,6 +625,8 @@ def export_draft(workspace, video, preview, track, request, progress=None):
     publish_draft(target, install, draft, image, expected_existing=expected_existing)
     return {"output": str(target), "overwritten": expected_existing is not None,
             "duration": draft["duration"], "dialogues": report["dialogue_count"],
+            "picture_segments": report["main_segment_count"],
+            "latest_source_end_us": report["latest_source_end_us"],
             "skipped": len(report.get("skipped_timing_dialogues", []))}
 
 

@@ -367,12 +367,20 @@ public partial class TimelineWindow
 
     private void UpdatePosition(bool followPlayback = false)
     {
-        Clock.Text = FormatVideoTime(cursor) + " / " + FormatVideoTime(Duration);
+        bool compact = compactPicture.Count > 0;
+        double timelineEnd = compact ? compactPicture[^1].End : Duration;
+        double timelinePosition = compact ? Chart.ToTimelineTime(cursor) : cursor;
+        Clock.Text = compact
+            ? $"成片 {FormatVideoTime(timelinePosition)} / {FormatVideoTime(timelineEnd)} · 原片 {FormatVideoTime(cursor)}"
+            : $"{FormatVideoTime(cursor)} / {FormatVideoTime(Duration)}";
+        Clock.ToolTip = compact ? $"原片 {TimelineRow.Format(cursor)} / {TimelineRow.Format(Duration)}" : null;
         updatingVideoSeek = true;
-        VideoSeek.Maximum = Duration;
-        VideoSeek.Value = cursor;
+        VideoSeek.Maximum = timelineEnd;
+        VideoSeek.Value = timelinePosition;
         updatingVideoSeek = false;
         Chart.Position(cursor, followPlayback);
+        if (followPlayback && CurrentPreview != null && queue.Length > 0)
+            Chart.LocatePlaybackTime(cursor);
         RenderSubtitles();
         FollowCurrentDialogue();
     }
@@ -386,7 +394,7 @@ public partial class TimelineWindow
     private void SeekVideoFromProgress(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (!updatingVideoSeek && session != null)
-            SeekChart(e.NewValue, null);
+            SeekChart(Chart.ToSourceTime(e.NewValue), null);
     }
 
     private void UpdatePlayButton()

@@ -189,6 +189,95 @@ CLASSIC_TEXT_Y = (-0.8761746046579237 - 0.7944376953348076) / 2
 CLASSIC_SUBTITLE_STYLE = {**DEFAULT_SUBTITLE_STYLE, 'size': 10.0}
 
 
+@lru_cache(maxsize=64)
+def subtitle_measure_font(path: str, size: int):
+    from PIL import ImageFont
+
+    for candidate in (path, DEFAULT_FONT_PATH, 'C:/Windows/Fonts/msyh.ttc', 'DejaVuSans.ttf'):
+        try:
+            return ImageFont.truetype(candidate, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=size)
+
+
+def subtitle_lines(text, font, width):
+    """Estimate native wrapping while preserving authored line breaks."""
+    for paragraph in text.split('\n'):
+        line = ''
+        for char in paragraph:
+            if line and font.getlength(line + char) > width:
+                yield line
+                line = ''
+            line += char
+        yield line
+
+
+def place_classic_overlaps(subtitles, canvas):
+    """Keep each overlapping left subtitle above the right subtitles it meets."""
+    width, height = canvas.get('width', 1920), canvas.get('height', 1080)
+    margin, gap = height * .025, height * .012
+    active = {'left': [], 'right': []}
+    pairs = []
+
+    def span(item):
+        segment = item[0]
+        timing = segment['target_timerange']
+        return timing['start'], timing['start'] + timing['duration']
+
+    for item in sorted(subtitles, key=lambda item: span(item)[0]):
+        start, _ = span(item)
+        side = item[1]
+        other = 'right' if side == 'left' else 'left'
+        active[side] = [previous for previous in active[side] if span(previous)[1] > start]
+        active[other] = [previous for previous in active[other] if span(previous)[1] > start]
+        for previous in active[other]:
+            pairs.append((item, previous) if side == 'left' else (previous, item))
+        active[side].append(item)
+
+    measured = {}
+    for pair in pairs:
+        for segment, side, material, rich in pair:
+            key = segment['id']
+            if key in measured:
+                continue
+            clip = segment['clip']
+            style = rich['styles'][0]
+            size = max(1, round(style.get('size', 10) * 6))
+            font = subtitle_measure_font(style.get('font', {}).get('path') or DEFAULT_FONT_PATH, size)
+            wrap_width = material.get('fixed_width', 0)
+            if wrap_width <= 0:
+                wrap_width = material['line_max_width'] * width
+            lines = sum(1 for _ in subtitle_lines(rich['text'], font, wrap_width * .94))
+            text_height = max(lines * size * 1.32 + size * .35, material.get('fixed_height', 0))
+            text_height *= clip['scale']['y']
+            # Reserve up to half the safe canvas for either speaker on unusually long lines.
+            limit = (height - 2 * margin - gap) / 2
+            if text_height > limit:
+                ratio = limit / text_height
+                clip['scale']['x'] *= ratio
+                clip['scale']['y'] *= ratio
+                text_height = limit
+            base = (1 + clip['transform']['y']) * height / 2
+            bottom = max(margin, min(base - text_height / 2, height - margin - text_height))
+            if side == 'right':
+                bottom = min(bottom, height - margin - gap - limit - text_height)
+            measured[key] = (text_height, bottom)
+
+    right_tops = {}
+    for left, right in pairs:
+        right_height, right_bottom = measured[right[0]['id']]
+        key = left[0]['id']
+        right_tops[key] = max(right_tops.get(key, 0), right_bottom + right_height)
+    for segment, side, _, _ in subtitles:
+        if segment['id'] not in measured:
+            continue
+        text_height, bottom = measured[segment['id']]
+        if side == 'left':
+            bottom = max(bottom, right_tops[segment['id']] + gap)
+        segment['clip']['transform']['y'] = 2 * (bottom + text_height / 2) / height - 1
+
+
 def classic_speaker_layouts(speaker_layouts: dict, selected_people: set[str],
                             *, swap: bool = False) -> dict:
     """Assign checked players in list order; NPCs do not occupy avatar slots."""
@@ -699,6 +788,7 @@ def build_content(template: dict, preview: dict, track_id: str | None = None,
                   speaker_layouts: dict[str, dict] | None = None,
                   layout_positions: dict[str, dict] | None = None,
                   subtitle_style: dict | None = None,
+                  classic_layout: bool = False,
                   version_reference: dict | None = None,
                   allow_empty_voice: bool = False,
                   skip_unreliable_dialogue: bool = True) -> tuple[dict, dict]:
@@ -975,6 +1065,7 @@ def build_content(template: dict, preview: dict, track_id: str | None = None,
             validate_dialogue_timing(voice)
             dialogue_placements.append((voice, person, mapped))
     dialogue_placements.sort(key=lambda placement: placement[2][0][0])
+    classic_subtitles = []
 
     for voice, person, mapped in dialogue_placements:
         content = voice.get('label')
@@ -1056,6 +1147,10 @@ def build_content(template: dict, preview: dict, track_id: str | None = None,
                 subtitle.setdefault('clip', {}).update({k: deepcopy(text_position[k])
                     for k in ('transform', 'scale') if k in text_position})
             text_track['segments'].append(subtitle)
+            if (classic_layout and gif_slot in ('left', 'right') and subtitle.get('visible', True)
+                    and (person.startswith('player:') or person == 'unassigned:player')
+                    and not (override and 'y' in override)):
+                classic_subtitles.append((subtitle, gif_slot, material, new_rich))
             subtitle_ids.append(subtitle['id'])
         generated.append({'src': voice.get('src'), 'text': content,
                           'disabled_low_volume': quiet(voice), 'rms_dbfs': voice.get('rms_dbfs'),
@@ -1063,6 +1158,8 @@ def build_content(template: dict, preview: dict, track_id: str | None = None,
                           'start_us': mapped[0][0], 'end_us': mapped[-1][1],
                           'subtitle_segment_ids': subtitle_ids,
                           'expression_segment_ids': expression_ids})
+    if classic_subtitles:
+        place_classic_overlaps(classic_subtitles, out.get('canvas_config') or {})
     overlay_tracks = {id(track): split_overlay_track(track) for track in [*gif_tracks, text_track]}
     out['tracks'] = [lane for track in out['tracks'] for lane in overlay_tracks.get(id(track), [track])]
     out['materials']['texts'] = [m for m in out['materials']['texts'] if m['id'] != text_material['id']]
@@ -1120,6 +1217,7 @@ def build_content(template: dict, preview: dict, track_id: str | None = None,
               'skipped_frame_clips': skipped_frame_clips,
               'skipped_timing_dialogues': skipped_timing_dialogues,
               'scene_count': len(scenes), 'main_segment_count': len(main['segments']),
+              'latest_source_end_us': source_offset + max(end for _, end, _, _ in source_to_target),
               'dialogue_count': len(generated),
               'low_volume_threshold': low_volume_threshold,
               'disabled_dialogue_count': sum(g['disabled_low_volume'] for g in generated),

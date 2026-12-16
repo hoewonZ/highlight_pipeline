@@ -21,7 +21,7 @@
         <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#D8DFEA" BorderThickness="0,1,0,0" Padding="20,12">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <Button x:Name="OpenOutput" Content="打开草稿文件夹" Click="OpenOutputClick" Visibility="Collapsed" Margin="0,0,8,0"/>
+                    <Button x:Name="OpenOutput" Content="打开剪映" Click="OpenOutputClick" Visibility="Collapsed" Margin="0,0,8,0"/>
                     <Button x:Name="Confirm" Content="导出草稿" Click="ExportClick" IsDefault="True"
                             Background="#1C5BB5" Foreground="White" BorderBrush="#174D99" Margin="0,0,8,0"/>
                     <Button x:Name="Cancel" Content="取消" Click="CancelClick" IsCancel="True"/>

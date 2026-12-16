@@ -20,6 +20,7 @@ public partial class TimelineWindow : Window
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(40) };
     private readonly LinkedList<(string Key, JsonObject Snapshot)> history = new();
     private readonly Dictionary<string, LinkedList<JsonObject>> previewHistory = new();
+    private readonly HashSet<string> selectedPreviewClips = [];
     private readonly HashSet<string> dirty = [];
     private ProjectSession? session;
     private string? result;
@@ -272,6 +273,10 @@ public partial class TimelineWindow : Window
         result = target;
         videoPath = video;
         (sceneState, speechState, previews, events, zones) = (loaded[0], loaded[1], loaded[2], loaded[3], loaded[4]);
+        selectedPreviewClips.Clear();
+        foreach (var track in previews.Objects("tracks"))
+            foreach (var clip in track.Objects("clips").Where(clip => clip.Flag("selected")))
+                selectedPreviewClips.Add(PreviewSelectionKey(track.Str("id"), clip.Str("src")));
         savedPreviews = (JsonObject)previews.DeepClone();
         savedScenes = (JsonObject)Scenes.DeepClone();
         savedSpeech = (JsonObject)Speech.DeepClone();
@@ -498,7 +503,7 @@ public partial class TimelineWindow : Window
         try
         {
             Rows.ItemsSource = filtered;
-            foreach (var row in filtered.Where(r => r.IsPreview && r.Data.Flag("selected")))
+            foreach (var row in filtered.Where(r => r.IsPreview && IsPreviewClipSelected(r)))
                 Rows.SelectedItems.Add(row);
         }
         finally
@@ -522,6 +527,7 @@ public partial class TimelineWindow : Window
             activePreview != null && HasSync ? AudioWindows(0, Duration).ToArray() : [], activePreview != null);
         Chart.Select(Rows.SelectedItems.OfType<TimelineRow>());
         RefreshCompactPlayback();
+        UpdatePosition();
         UpdateSelectionControls();
         Chart.SetOffsetMarkers(previews.Objects("audio_sync_points").Select(item => (long)item.Num("time_ms")).ToArray());
         PlaceFitButton();
@@ -694,13 +700,18 @@ public partial class TimelineWindow : Window
         {
             updating = false;
         }
-        StorePreviewSelection((additive ? previous : allRows.Where(row => row.IsPreview && row.Data.Flag("selected")))
+        StorePreviewSelection((additive ? previous : allRows.Where(row => row.IsPreview && IsPreviewClipSelected(row)))
             .Concat(previous).Concat(rows));
         Chart.Select(Rows.SelectedItems.OfType<TimelineRow>());
         UpdateSelectionControls();
         if (rows.FirstOrDefault() is { } first && Rows.Items.Contains(first))
             Rows.ScrollIntoView(first);
     }
+
+    private static string PreviewSelectionKey(string trackId, string clipId) => $"{trackId}\0{clipId}";
+
+    private bool IsPreviewClipSelected(TimelineRow row) =>
+        CurrentPreview is { } track && selectedPreviewClips.Contains(PreviewSelectionKey(track.Str("id"), row.Id));
 
     private void SeekChart(double time, TimelineRow? row)
     {
@@ -758,7 +769,9 @@ public partial class TimelineWindow : Window
             SaveCurrent(sender, e);
         else if (e.Key == Key.Z && Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && Keyboard.FocusedElement is not TextBox)
             Undo(sender, e);
-        else if (e.Key == Key.Space && Keyboard.FocusedElement is not (TextBox or Button or ComboBoxItem))
+        // A focused button otherwise consumes Space to invoke itself again. Keep
+        // the timeline playback shortcut available after clicking Save.
+        else if (e.Key == Key.Space && Keyboard.FocusedElement is not (TextBox or ComboBoxItem))
             TogglePlayback(sender, e);
         else if (e.Key == Key.Escape && LineStylePanel.IsKeyboardFocusWithin)
             CloseLineStyle();

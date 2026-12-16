@@ -573,8 +573,8 @@ public partial class TimelineWindow
             var clip = ClipFrom(row);
             if (confirmTiming == true)
                 clip["timing_confirmation"] = new JsonObject { ["start"] = row.Start, ["end"] = row.End };
-            clip["selected"] = true;
-            target.Array("clips").Add(clip);
+            selectedPreviewClips.Add(PreviewSelectionKey(target.Str("id"), clip.Str("src")));
+            AddPreviewClip(target, clip);
             if (target["hidden"] is JsonArray hidden)
                 foreach (var item in hidden.Where(item => item?.ToString() == row.Kind + ":" + row.Category).ToArray())
                     hidden.Remove(item);
@@ -582,6 +582,25 @@ public partial class TimelineWindow
         RefreshViews(keepCurrentView ? ViewKey : target.Str("id"));
         Status.Text = $"已加入 {additions.Length} 个片段" +
             (selected.Length > eligible.Length ? $"，跳过 {selected.Length - eligible.Length} 个待复核或事件片段" : "");
+    }
+
+    private static void AddPreviewClip(JsonObject track, JsonObject clip)
+    {
+        var clips = track.Array("clips");
+        if (clip.Str("track") == "scenes" && track["play_order"] is JsonArray { Count: > 0 } order)
+        {
+            var scenes = clips.OfType<JsonObject>().Where(item => item.Str("track") == "scenes")
+                .ToLookup(item => item.Str("src"));
+            var anchors = order.Select((id, index) => (Index: index, Scene: scenes[id?.ToString() ?? ""].FirstOrDefault()))
+                .Where(anchor => anchor.Scene != null)
+                .OrderBy(anchor => anchor.Scene.Num("start")).ToArray();
+            // Use the source-time neighbor without reordering any existing cuts.
+            int previous = System.Array.FindLastIndex(anchors, anchor => anchor.Scene.Num("start") <= clip.Num("start"));
+            int index = previous >= 0 ? anchors[previous].Index + 1 :
+                anchors.Length > 0 ? anchors[0].Index : order.Count;
+            order.Insert(index, JsonValue.Create(clip.Str("src")));
+        }
+        clips.Add(clip);
     }
 
     private JsonObject ClipFrom(TimelineRow row)
@@ -788,11 +807,7 @@ public partial class TimelineWindow
         foreach (var (start, end) in ranges)
         {
             var piece = (JsonObject)scene.DeepClone();
-            string pieceId = "preview-split:" + Guid.NewGuid().ToString("D");
-            piece["src"] = pieceId;
-            piece["start"] = start;
-            piece["end"] = end;
-            piece["scene_split"] = new JsonObject { ["source"] = source, ["start"] = start, ["end"] = end };
+            SetPreviewScenePiece(piece, source, start, end);
             double originalStart = Math.Max(start, scene["scene_alignment"].Num("original_start", start));
             double originalEnd = Math.Min(end, scene["scene_alignment"].Num("original_end", end));
             piece["scene_alignment"] = originalEnd > originalStart && (originalStart != start || originalEnd != end)
@@ -811,6 +826,14 @@ public partial class TimelineWindow
                 order.Insert(orderIndex++, JsonValue.Create(piece.Str("src")));
         }
         return pieces;
+    }
+
+    private static void SetPreviewScenePiece(JsonObject clip, string source, double start, double end)
+    {
+        clip["src"] = "preview-split:" + Guid.NewGuid().ToString("D");
+        clip["start"] = start;
+        clip["end"] = end;
+        clip["scene_split"] = new JsonObject { ["source"] = source, ["start"] = start, ["end"] = end };
     }
 
     private static void ValidateSplitPoint(TimelineRow row, double cut)
@@ -1193,10 +1216,60 @@ public partial class TimelineWindow
         {
             CapturePreview(track);
             foreach (var scene in additions)
-                track.Array("clips").Add(ClipFrom(scene));
+                AddPreviewClip(track, ClipFrom(scene));
             RefreshRows();
         }
         Status.Text = $"已加入 {additions.Length} 个相邻场景";
+    }
+
+    private void AddSceneAtTime(JsonObject track, double time)
+    {
+        if (!ReferenceEquals(track, CurrentPreview) || time < 0 || time >= Duration)
+            return;
+        var sources = SourceRows().Where(row => row.Kind == "scenes" && row.Start <= time && time < row.End)
+            .OrderByDescending(row => row.Start).ToArray();
+        var occupied = track.Objects("clips").Where(clip => clip.Str("track") == "scenes")
+            .Select(clip => (Start: clip.Num("start"), End: clip.Num("end")))
+            .OrderBy(range => range.Start).ToArray();
+        var additions = new List<JsonObject>();
+        var usedIds = track.Objects("clips").Select(clip => clip.Str("src")).ToHashSet();
+
+        foreach (var source in sources)
+        {
+            var available = new List<(double Start, double End)> { (source.Start, source.End) };
+            foreach (var range in occupied)
+            {
+                available = available.SelectMany(interval =>
+                {
+                    if (range.End <= interval.Start || range.Start >= interval.End)
+                        return [interval];
+                    var pieces = new List<(double Start, double End)>();
+                    if (range.Start > interval.Start)
+                        pieces.Add((interval.Start, range.Start));
+                    if (range.End < interval.End)
+                        pieces.Add((range.End, interval.End));
+                    return pieces;
+                }).ToList();
+            }
+
+            foreach (var interval in available.Where(range => range.End - range.Start >= .001))
+            {
+                var clip = ClipFrom(source);
+                if (interval.Start != source.Start || interval.End != source.End || !usedIds.Add(source.Id))
+                    SetPreviewScenePiece(clip, source.Id, interval.Start, interval.End);
+                additions.Add(clip);
+                occupied = occupied.Append(interval).OrderBy(range => range.Start).ToArray();
+            }
+        }
+
+        if (additions.Count > 0)
+        {
+            CapturePreview(track);
+            foreach (var clip in additions)
+                AddPreviewClip(track, clip);
+            RefreshRows();
+        }
+        Status.Text = additions.Count > 0 ? $"已引用当前场景，可用区间共 {additions.Count} 段" : "当前位置没有可补入的场景区间";
     }
 
     private void AddOverlappingSources(TimelineRow row)
@@ -1211,7 +1284,7 @@ public partial class TimelineWindow
         {
             CapturePreview(target);
             foreach (var source in additions)
-                target.Array("clips").Add(ClipFrom(source));
+                AddPreviewClip(target, ClipFrom(source));
             RefreshRows();
         }
         Status.Text = $"已加入 {additions.Length} 个相关片段";
@@ -1378,7 +1451,7 @@ public partial class TimelineWindow
                 clip.Num("start") < row.End && clip.Num("end") > row.Start))
             throw new InvalidOperationException("已有场景覆盖这条对白");
         CapturePreview(track);
-        track.Array("clips").Add(new JsonObject
+        AddPreviewClip(track, new JsonObject
         {
             ["src"] = "virtual-scene:" + Guid.NewGuid().ToString("D"), ["track"] = "scenes",
             ["sub"] = "dialogue", ["label"] = "对白画面 · " + row.Label, ["color"] = "#185fa5", ["tip"] = row.Label,
