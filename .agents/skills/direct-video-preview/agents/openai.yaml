@@ -1,0 +1,4 @@
+interface:
+  display_name: "原片直读与剪辑预览"
+  short_description: "按视频路径与音轨直接理解游戏实况、分析事件并生成原生剪辑预览"
+  default_prompt: "使用 $direct-video-preview，根据我给的视频路径和音轨分析全片并生成可在原生工作台打开的剪辑预览。"
